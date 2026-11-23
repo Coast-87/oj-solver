@@ -34,7 +34,7 @@ function banner() {
   console.log(`${C.b}oj-solver${C.x} ${C.d}· ${OS_NAME} · Node ${process.version}${C.x}`);
 }
 
-async function ensureChrome({ launch = false, url = 'https://oj.52jingsai.com/' } = {}) {
+async function ensureChrome({ launch = false, url = 'https://www.52jingsai.com/' } = {}) {
   let v = await version(PORT);
   if (v) return v;
   if (!launch) return null;

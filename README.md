@@ -35,7 +35,7 @@ node cli.mjs --help         # 命令行
 
 | 层 | 命令 | 请求开销 |
 |---|---|---|
-| L1 镜像 | `--mirror` | 零额外请求，只收页面自己的流量 |
+| L1 镜像 | `--mirror` | 挂浏览器所有 tab，按响应体内容认题目，不认 URL。零额外请求 |
 | L2 直拉 | `--pull` | 题量 + 2 个请求，在页面上下文里 fetch，天然带会话 |
 | L3 DOM | `--dom` | 兜底，读当前渲染题 |
 
@@ -48,13 +48,14 @@ node test/e2e.mjs             # 23 项，假 CDP 端点走完取数→导出
 node test/push-e2e.mjs        # 23 项，五渠道请求格式
 node test/api-push.mjs        # 21 项，本地服务接口
 node test/docx-test.mjs       # 13 项，docx 导出
+node test/mirror-e2e.mjs      # 10 项，真浏览器验证全 tab 镜像
 
 cd ../push-relay
 node test/relay-e2e.mjs       # 32 项，鉴权/SSE/VAPID/订阅清理
 node test/link-e2e.mjs        #  9 项，solver → relay → 手机侧
 ```
 
-合计 143 项。
+合计 153 项。
 
 ## 配置
 

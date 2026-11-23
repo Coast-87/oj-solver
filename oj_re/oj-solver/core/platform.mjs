@@ -56,7 +56,8 @@ export function dataDir() {
 }
 
 // 起一个带调试端口的 Chrome。独立 profile → 不会跟已开的 Chrome 抢单实例
-export function launchChrome({ port = 9222, url = 'https://oj.52jingsai.com/', headless = false, bin = null } = {}) {
+// OJ 域名只有从比赛入口进来才有效，直接开根路径必是「跳转链接有误」，所以默认开主站
+export function launchChrome({ port = 9222, url = 'https://www.52jingsai.com/', headless = false, bin = null } = {}) {
   const exe = bin || findChrome();
   if (!exe) throw new Error('未找到 Chrome / Edge。用 --chrome-bin 指定路径，或手动以 --remote-debugging-port=' + port + ' 启动');
   const args = [

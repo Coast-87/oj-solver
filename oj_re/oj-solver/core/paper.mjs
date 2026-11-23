@@ -181,7 +181,12 @@ async function pageFetch(cdp, path, body, { json = false } = {}) {
 export async function pullByCDP({ port = 9222, onLog = () => {}, onQuestion = () => {}, sleepMs = 350, limit = 0 } = {}) {
   const targets = await listTargets(port);
   const hit = pickTarget(targets);
-  if (!hit.length) throw new Error('没找到 oj 页面。先在这个 Chrome 里打开答题页（题目需已开考）');
+  if (!hit.length) {
+    const list = targets.length
+      ? targets.map((t) => `  - ${(t.title || '(无标题)').slice(0, 22)}  ${t.url.slice(0, 64)}`).join('\n')
+      : '  （浏览器里连一个页面都没有）';
+    throw new Error(`没找到考试页。当前浏览器里的页面：\n${list}\n先登录 → 进比赛页 → 点「进入考试」，再点「拉全卷」；或者点「镜像」让它自动等`);
+  }
   const t = hit[0];
   onLog('info', `挂上页面: ${t.title || '(无标题)'} ${t.url}`);
   const cdp = await CDP.connect(t.webSocketDebuggerUrl);
@@ -235,77 +240,144 @@ export async function pullByCDP({ port = 9222, onLog = () => {}, onQuestion = ()
 }
 
 // ---------- L1：网络镜像 ----------
-// 只挂 Network.enable，把页面自己发出的 questionInfo / cardPaper 响应收下来
+// 挂上浏览器里所有 page target，不认 URL，按响应体特征识别题目/答题卡/试卷。
+// 这样从竞赛官网跳到考试页、页面换域名、tab 换位置都能接上。
+function looksLikeQuestion(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return false;
+  const t = Number(d.question_type);
+  if (!(t >= 1 && t <= 8)) return false;
+  const stem = d.describe ?? d.title;
+  return typeof stem === 'string' && stem.trim().length > 0;
+}
+function looksLikeCard(arr) {
+  return Array.isArray(arr) && arr.length > 0 && typeof arr[0] === 'object'
+    && arr[0] !== null && arr[0].qid !== undefined;
+}
+function looksLikePaper(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return false;
+  const hasId = d.id !== undefined && d.id !== null;
+  const marker = d.rated_end_time !== undefined || d.is_carema !== undefined
+    || d.carema_type !== undefined || d.show_time !== undefined;
+  return hasId && marker;
+}
+
 export function mirrorByCDP({ port = 9222, onLog = () => {}, onQuestion = () => {} } = {}) {
-  const state = { cdp: null, paper: new Paper(), timer: null, stopped: false };
-  const pending = new Map(); // requestId → {url}
+  const state = { paper: new Paper(), timer: null, stopped: false, conns: new Map() };
+  const pending = new Map(); // `${targetId}:${requestId}` → url
+  const seenFp = new Set();
 
   const absorb = (url, bodyStr) => {
-    let json;
-    try { json = JSON.parse(bodyStr); } catch { return; }
-    if (url.includes('/index/Exam/cardPaper')) {
-      const card = Array.isArray(json?.data) ? json.data : [];
-      if (card.length) {
-        state.paper.setCard(card);
-        onLog('ok', `[镜像] 答题卡 ${card.length} 题`);
-      }
-      return;
-    }
-    if (url.includes('/index/Exam/questionInfo')) {
-      const q = normalizeQuestion(json?.data);
+    const s = (bodyStr || '').trimStart();
+    if (s[0] !== '{' && s[0] !== '[') return;      // 只处理 JSON 响应
+    if (s.length < 40) return;
+    let j;
+    try { j = JSON.parse(bodyStr); } catch { return; }
+
+    // 题目
+    const d = j && j.data;
+    if (looksLikeQuestion(d)) {
+      const q = normalizeQuestion(d);
       if (!q) return;
       const st = state.paper.add(q);
       if (st.added) {
         onQuestion(q, state.paper.size, null);
-        onLog('ok', `[镜像] +1 qid=${q.qid} ${q.typeName}`);
+        onLog('ok', `[镜像] +1 qid=${q.qid} ${q.typeName}${q.options.length ? ' 选项' + q.options.length : ''} ${q.stem.slice(0, 24).replace(/\n/g, ' ')}`);
       }
       return;
     }
-    if (url.includes('/index/Exam/paper')) {
-      const d = json?.data || {};
+    // 答题卡
+    if (looksLikeCard(d)) {
+      state.paper.setCard(d);
+      onLog('ok', `[镜像] 答题卡 ${d.length} 题（来自 ${url.slice(0, 50)}）`);
+      return;
+    }
+    // 试卷
+    if (looksLikePaper(d)) {
       if (d.title) state.paper.meta.title = d.title;
       if (d.id != null) state.paper.meta.paperId = d.id;
       if (d.uid != null) state.paper.meta.uid = d.uid;
       state.paper.meta.source = 'cdp-mirror';
-      onLog('ok', `[镜像] 试卷信息 ${d.title || ''}`);
+      state.paper.meta.switches = {
+        is_carema: d.is_carema, carema_type: d.carema_type,
+        is_screenrecording: d.is_screenrecording, is_screenshot: d.is_screenshot, is_jump: d.is_jump,
+      };
+      onLog('ok', `[镜像] 试卷信息 ${d.title || ''} paper_id=${d.id}`);
+      return;
+    }
+    // 兜底：结构里带 questions 数组
+    const arr = Array.isArray(j?.data) ? j.data : Array.isArray(j?.questions) ? j.questions : null;
+    if (arr && arr.some((x) => x && x.question_type !== undefined)) {
+      for (const it of arr) {
+        const q = looksLikeQuestion(it) ? normalizeQuestion(it) : null;
+        if (q && state.paper.add(q).added) {
+          onQuestion(q, state.paper.size, null);
+          onLog('ok', `[镜像] +1 qid=${q.qid} ${q.typeName}（整卷下发）`);
+        }
+      }
     }
   };
 
-  const attach = async () => {
+  const attachAll = async () => {
     const targets = await listTargets(port);
-    const hit = pickTarget(targets);
-    if (!hit.length) return false;
-    const t = hit[0];
-    if (state.cdp && !state.cdp.closed && state.attachedUrl === t.url) return true;
-    try { state.cdp?.close(); } catch {}
-    const cdp = await CDP.connect(t.webSocketDebuggerUrl);
-    state.cdp = cdp;
-    state.attachedUrl = t.url;
-    cdp.on('Network.requestWillBeSent', (p) => {
-      const u = p?.request?.url || '';
-      if (u.includes('/index/Exam/')) pending.set(p.requestId, { url: u });
-    });
-    cdp.on('Network.loadingFinished', async (p) => {
-      const rec = pending.get(p.requestId);
-      if (!rec) return;
-      pending.delete(p.requestId);
-      try {
-        const r = await cdp.send('Network.getResponseBody', { requestId: p.requestId });
-        const body = r.base64Encoded ? Buffer.from(r.body, 'base64').toString('utf8') : r.body;
-        absorb(rec.url, body);
-      } catch {}
-    });
-    await cdp.send('Network.enable');
-    onLog('ok', `[镜像] 已挂上 ${t.url}`);
-    return true;
+    const pages = targets.filter((t) => t.type === 'page');
+    const live = new Set();
+
+    for (const t of pages) {
+      live.add(t.id);
+      const old = state.conns.get(t.id);
+      if (old && !old.cdp.closed && old.url === t.url) continue;
+      try { old?.cdp.close(); } catch {}
+      let cdp;
+      try { cdp = await CDP.connect(t.webSocketDebuggerUrl); }
+      catch (e) { continue; }
+
+      cdp.on('Network.requestWillBeSent', (p) => {
+        const u = p?.request?.url || '';
+        if (u.startsWith('http')) pending.set(`${t.id}:${p.requestId}`, u);
+      });
+      cdp.on('Network.loadingFinished', async (p) => {
+        const k = `${t.id}:${p.requestId}`;
+        const u = pending.get(k);
+        if (!u) return;
+        pending.delete(k);
+        try {
+          const r = await cdp.send('Network.getResponseBody', { requestId: p.requestId });
+          const body = r.base64Encoded ? Buffer.from(r.body, 'base64').toString('utf8') : r.body;
+          absorb(u, body);
+        } catch {}
+      });
+      cdp.on('__closed', () => state.conns.delete(t.id));
+
+      try { await cdp.send('Network.enable'); } catch { cdp.close(); continue; }
+      state.conns.set(t.id, { cdp, url: t.url });
+      onLog('info', `[镜像] 接上 ${(t.title || '(无标题)').slice(0, 18)} ${t.url.slice(0, 46)}`);
+    }
+
+    // 关掉已经消失的 tab
+    for (const [id, v] of [...state.conns]) {
+      if (!live.has(id)) { try { v.cdp.close(); } catch {} state.conns.delete(id); }
+    }
+    return state.conns.size;
   };
 
+  let failNotified = false;
   const loop = async () => {
     if (state.stopped) return;
-    try { await attach(); } catch (e) { onLog('warn', `[镜像] attach 失败: ${e.message}`); }
+    try {
+      const n = await attachAll();
+      if (n > 0 && failNotified) { onLog('ok', `[镜像] 已接上 ${n} 个页面`); failNotified = false; }
+      if (n === 0 && !failNotified) {
+        onLog('info', `[镜像] 等浏览器页面（端口 ${port}），每 2 秒重扫，不用管`);
+        failNotified = true;
+      }
+    } catch (e) {
+      if (!failNotified) {
+        onLog('info', `[镜像] 等 Chrome 就绪（${String(e.message).slice(0, 40)}），每 2 秒重扫`);
+        failNotified = true;
+      }
+    }
     state.timer = setTimeout(loop, 2000);
   };
-
   loop();
 
   return {
@@ -313,7 +385,8 @@ export function mirrorByCDP({ port = 9222, onLog = () => {}, onQuestion = () => 
     stop() {
       state.stopped = true;
       clearTimeout(state.timer);
-      try { state.cdp?.close(); } catch {}
+      for (const v of state.conns.values()) { try { v.cdp.close(); } catch {} }
+      state.conns.clear();
     },
   };
 }

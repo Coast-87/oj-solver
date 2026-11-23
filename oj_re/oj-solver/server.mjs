@@ -101,7 +101,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/state') {
-      return json(res, 200, { os: OS_NAME, port: PORT, state: eng.state, paper: snapshotPaper(eng.paper), logs: eng.logs.slice(-200), advice: snapshotAdvice(eng.lastAdvice), llm: { model: llmCfg.model, ready: !!llmCfg.apiKey }, push: { bark: !!eng.pushCfg?.bark, wecom: !!eng.pushCfg?.wecom, feishu: !!eng.pushCfg?.feishu, webhook: !!eng.pushCfg?.webhook } });
+      return json(res, 200, { os: OS_NAME, port: PORT, state: eng.state, paper: snapshotPaper(eng.paper), logs: eng.logs.slice(-200), advice: snapshotAdvice(eng.lastAdvice), llm: { model: llmCfg.model, ready: !!llmCfg.apiKey }, push: { bark: !!eng.pushCfg?.bark?.key, wecom: !!eng.pushCfg?.wecom, feishu: !!eng.pushCfg?.feishu, webhook: !!eng.pushCfg?.webhook, relay: !!eng.pushCfg?.relay?.url } });
     }
 
     if (p === '/api/targets') {
@@ -116,7 +116,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/launch' && req.method === 'POST') {
       const exe = findChrome();
       if (!exe) return json(res, 200, { ok: false, error: '未找到 Chrome / Edge' });
-      launchChrome({ port: PORT, url: 'https://oj.52jingsai.com/' });
+      launchChrome({ port: PORT, url: 'https://www.52jingsai.com/' });
       return json(res, 200, { ok: true, exe });
     }
 

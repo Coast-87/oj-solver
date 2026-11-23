@@ -22,7 +22,9 @@ node server.mjs --open
 node server.mjs --open
 ```
 
-浏览器会打开 `http://127.0.0.1:7861/`。点「起 Chrome」→ 在里面登录并进答题页 → 「拉全卷」。
+流程：点「起 Chrome」（独立 profile，不影响日常浏览器）→ 在里面登录 → 进比赛页 → 点「进入考试」→ 回到界面点「拉全卷」。
+
+直接开 `oj.52jingsai.com` 只会看到「跳转链接有误，请返回比赛页重新进入」，那域名只认比赛入口带过来的会话。比赛入口在赛事官网（如 `www.ncccu.org.cn`），所以 `--launch` 默认打开赛事主站。
 
 没有 Node？macOS `brew install node`，Windows 装 [nodejs.org](https://nodejs.org) 的 LTS。
 
@@ -38,7 +40,7 @@ node server.mjs --open
 
 | 层 | 命令 | 做法 | 请求开销 |
 |---|---|---|---|
-| L1 镜像 | `--mirror` | 只挂 `Network.enable`，收页面自己发出的 `questionInfo`/`cardPaper` 响应 | **零额外请求** |
+| L1 镜像 | `--mirror` | 挂浏览器**所有 tab**，按响应体内容认出题目/答题卡/试卷（不认 URL），从比赛页跳过来也能接上 | **零额外请求** |
 | L2 直拉 | `--pull` | 在页面上下文里 `fetch` 接口（天然带 Cookie/同源/UA/Referer） | 题量 + 2 个 |
 | L3 DOM | `--dom` | 读当前渲染的题干与选项 | 0 |
 

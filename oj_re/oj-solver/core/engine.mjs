@@ -48,22 +48,40 @@ export class Engine extends EventEmitter {
   }
 
   // 拉取模式：一次性拿全
+  // 把底层异常转成人能看懂的提示
+  _friendly(e) {
+    const m = String(e?.message || e || '');
+    if (/fetch failed|ECONNREFUSED|ECONNRESET|socket/i.test(m)) {
+      return `调试端口 ${this.port} 未就绪 —— 先点「起 Chrome」，或手动带 --remote-debugging-port=${this.port} 启动 Chrome`;
+    }
+    if (/没找到 oj/i.test(m)) return m;
+    if (/timeout/i.test(m)) return `连接 Chrome 超时（端口 ${this.port}），确认调试端口开着`;
+    return m || '未知错误';
+  }
+
   async pull() {
     this.setState('running');
-    const { paper, error } = await pullByCDP({
-      port: this.port,
-      onLog: (l, m) => this.log(l, m),
-      onQuestion: (q, i, total) => this.emit('question', { q, i, total }),
-    });
-    this.paper = paper;
-    this.emit('paper', this.paper);
-    if (error) {
+    try {
+      const { paper, error } = await pullByCDP({
+        port: this.port,
+        onLog: (l, m) => this.log(l, m),
+        onQuestion: (q, i, total) => this.emit('question', { q, i, total }),
+      });
+      this.paper = paper;
+      this.emit('paper', this.paper);
+      if (error) {
+        this.setState('error');
+        return { ok: false, error };
+      }
+      this.setState('running');
+      this.log('ok', `整卷到手：${paper.size} 题，合计 ${paper.totalScore()} 分`);
+      return { ok: true, paper };
+    } catch (e) {
+      const msg = this._friendly(e);
+      this.log('error', msg);
       this.setState('error');
-      return { ok: false, error };
+      return { ok: false, error: msg };
     }
-    this.setState('running');
-    this.log('ok', `整卷到手：${paper.size} 题，合计 ${paper.totalScore()} 分`);
-    return { ok: true, paper };
   }
 
   // 镜像模式：只收页面自己的流量
