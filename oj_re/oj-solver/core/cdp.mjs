@@ -1,0 +1,114 @@
+// core/cdp.mjs —— Chromium DevTools Protocol 客户端（零依赖，靠 Node 22 全局 WebSocket）
+// macOS / Windows 同构：只走 127.0.0.1 的 HTTP + WS，不碰任何平台 API
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export class CDP {
+  constructor(wsUrl) {
+    this.wsUrl = wsUrl;
+    this.seq = 0;
+    this.pending = new Map();
+    this.listeners = new Map();
+    this.closed = false;
+  }
+
+  static async connect(wsUrl, timeout = 8000) {
+    const c = new CDP(wsUrl);
+    await c._open(timeout);
+    return c;
+  }
+
+  _open(timeout) {
+    return new Promise((res, rej) => {
+      this.ws = new WebSocket(this.wsUrl);
+      const to = setTimeout(() => { try { this.ws.close(); } catch {} rej(new Error('ws connect timeout: ' + this.wsUrl)); }, timeout);
+      this.ws.onopen = () => { clearTimeout(to); res(); };
+      this.ws.onerror = () => { clearTimeout(to); rej(new Error('ws error: ' + this.wsUrl)); };
+      this.ws.onmessage = (e) => this._onMessage(e);
+      this.ws.onclose = () => { this.closed = true; this._emit('__closed', {}); };
+    });
+  }
+
+  _onMessage(e) {
+    let m;
+    try { m = JSON.parse(typeof e.data === 'string' ? e.data : e.data.toString()); } catch { return; }
+    if (m.id && this.pending.has(m.id)) {
+      const { res, rej, timer } = this.pending.get(m.id);
+      clearTimeout(timer);
+      this.pending.delete(m.id);
+      m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result);
+      return;
+    }
+    if (m.method) this._emit(m.method, m.params);
+  }
+
+  _emit(method, params) {
+    for (const cb of this.listeners.get(method) || []) {
+      try { cb(params); } catch {}
+    }
+  }
+
+  on(method, cb) {
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(cb);
+    return this;
+  }
+
+  send(method, params = {}, timeout = 20000) {
+    if (this.closed) return Promise.reject(new Error('cdp closed'));
+    const id = ++this.seq;
+    return new Promise((res, rej) => {
+      const timer = setTimeout(() => { this.pending.delete(id); rej(new Error('timeout ' + method)); }, timeout);
+      this.pending.set(id, { res, rej, timer });
+      try { this.ws.send(JSON.stringify({ id, method, params })); }
+      catch (e) { clearTimeout(timer); this.pending.delete(id); rej(e); }
+    });
+  }
+
+  async eval(expression) {
+    const r = await this.send('Runtime.evaluate', {
+      expression, returnByValue: true, awaitPromise: true, userGesture: true,
+    });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text || 'eval exception');
+    return r.result ? r.result.value : undefined;
+  }
+
+  close() {
+    try { this.ws.close(); } catch {}
+    this.closed = true;
+  }
+}
+
+// ---------- 目标发现 ----------
+export async function listTargets(port = 9222) {
+  const r = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(4000) });
+  const all = await r.json();
+  return all.filter((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+}
+
+export async function version(port = 9222) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(3000) });
+    return await r.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function waitPort(port = 9222, tries = 40) {
+  for (let i = 0; i < tries; i++) {
+    if (await version(port)) return true;
+    await sleep(500);
+  }
+  return false;
+}
+
+// 找答题页 target。match 是 URL 子串数组，默认 OJ 答题页。
+export function pickTarget(targets, matches = ['/exam_jts_program/']) {
+  const hit = targets.filter((t) => matches.some((m) => (t.url || '').toLowerCase().includes(m.toLowerCase())));
+  // 答题页优先于考前页
+  return hit.sort((a, b) => {
+    const w = (u) => (u.includes('answer_oj') ? 0 : u.includes('exam_jts_program') ? 1 : 2);
+    return w(a.url) - w(b.url);
+  });
+}

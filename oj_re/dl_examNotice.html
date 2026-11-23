@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html>
+<head lang="en">
+    <meta charset="UTF-8">
+    <title>考试须知</title>
+    <link rel="stylesheet" href="css/public.css"/>
+    <link rel="stylesheet" href="css/main.css?v=1.0.1"/>
+    <link rel="stylesheet" href="/static/layui/dist/css/layui.css">
+    <script src="/static/js/jquery-3.4.1.min.js"></script>
+    <script src="/static/layui/dist/layui.js"></script>
+    <script src="js/sessionStorageWithExpiry.js?v=1.0.1"></script>
+</head>
+<style>
+    /* ===== 原有加载样式（保留） ===== */
+    .custom-loading-class {
+        background: rgba(255,255,255,0.9);
+        border-radius: 12px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+        padding: 55px 30px;
+        min-width: 280px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+    .layui-layer-loading {
+        display: flex !important;
+        flex-direction: column;
+        align-items: center;
+    }
+    .custom-loading-class .layui-layer-loading1 {
+        width: 40px;
+        height: 40px;
+        margin: 0 auto 15px;
+        border-color: #1890ff transparent transparent;
+        border-width: 3px;
+        animation: spin 1s linear infinite;
+    }
+    .layui-layer-content {
+        text-align: center !important;
+        width: 100% !important;
+    }
+    .custom-loading-class .custom-text {
+        display: block;
+        color: #333;
+        font-size: 16px;
+        font-weight: 500;
+        white-space: nowrap;
+        letter-spacing: 0.5px;
+        text-shadow: 0 1px 2px rgba(0,0,0,0.1);
+        background: linear-gradient(90deg, #1890ff, #722ed1);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        margin: 0 auto;
+    }
+    .layui-layer-dialog .layui-layer-padding {
+        padding:15px 24px !important;
+    }
+    @keyframes spin {
+        100% { transform: rotate(360deg); }
+    }
+
+    /* ===== 卡片样式（源自参考页面） ===== */
+    .paper-card {
+        background: #fff;
+        border-radius: 12px;
+        box-shadow: 0 2px 12px rgba(0,0,0,0.1);
+        margin-bottom: 20px;
+        padding: 20px;
+        transition: all 0.3s;
+    }
+    .paper-card:hover {
+        box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+    }
+    .paper-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-bottom: 1px solid #e8e8e8;
+        padding-bottom: 12px;
+        margin-bottom: 15px;
+    }
+    .paper-name {
+        font-size: 18px;
+        font-weight: bold;
+        color: #333;
+    }
+    .paper-status {
+        padding: 4px 12px;
+        border-radius: 20px;
+        font-size: 12px;
+        background: #f0f0f0;
+        color: #666;
+    }
+    .paper-status.ongoing { background: #e6f7ff; color: #1890ff; }
+    .paper-status.finished { background: #f6ffed; color: #52c41a; }
+    .paper-status.closed { background: #fff1f0; color: #f5222d; }
+    .paper-info {
+        margin-bottom: 20px;
+        font-size: 14px;
+        color: #555;
+        line-height: 1.8;
+    }
+    .paper-tip {
+        background: #e6f7ff;
+        border-left: 3px solid #1890ff;
+        padding: 8px 12px;
+        border-radius: 4px;
+        margin-bottom: 15px;
+        font-size: 14px;
+        color: #1890ff;
+    }
+    .paper-btn {
+        text-align: right;
+    }
+    .paper-btn button {
+        padding: 8px 24px;
+        background: #1890ff;
+        color: white;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 14px;
+        transition: all 0.3s;
+    }
+    .paper-btn button:hover:not(:disabled) {
+        background: #40a9ff;
+        transform: translateY(-1px);
+    }
+    .paper-btn button:disabled {
+        background: #ccc;
+        cursor: not-allowed;
+    }
+
+    /* 容器 */
+    #papersContainer {
+        margin-top: 30px;
+    }
+
+    /* 底部操作栏 */
+    .operation_step {
+        margin-top: 20px;
+    }
+</style>
+<body>
+<div class="page_container">
+    <div class="oj_center">
+        <div class="oj_title">
+            <span id="title"></span>
+        </div>
+        <div class="oj_video_test">
+            <div class="test_progress clearfix">
+                <div class="step_item"><p>1</p><p>电脑端测试摄像头</p></div>
+                <div class="step_item"><p>2</p><p>手机端测试摄像头</p></div>
+                <div class="step_item"><p>3</p><p>电脑端测试共享屏幕</p></div>
+                <div class="step_item step_active"><p>4</p><p>阅读考试须知</p></div>
+            </div>
+            <div class="exam_notic">
+                <p class="exam-notice">考试须知</p>
+                <div class="notice"></div>
+            </div>
+            <div class="privacy">
+                <input type="checkbox" name="privacy" id="privacy" checked/>
+                <label for="privacy">我保证在考试过程中遵守所有规定和准则，不参与任何形式的作弊行为。我会诚实地完成所有考试内容。</label>
+            </div>
+
+            <!-- 卡片容器 -->
+            <div id="papersContainer"></div>
+
+            <div class="operation_step clearfix">
+                <div class="back_step">
+                    <a href="javascript:history.back()"><< 返回上一步</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ======================== 工具函数 ========================
+    function formatTime(timestamp) {
+        if (!timestamp) return '--:--';
+        var date = new Date(timestamp * 1000);
+        var hours = date.getHours().toString().padStart(2, '0');
+        var minutes = date.getMinutes().toString().padStart(2, '0');
+        return hours + ':' + minutes;
+    }
+
+    // ======================== 渲染卡片 ========================
+    function renderCard(type, paperData) {
+        if (!paperData) return;
+        paperData.status = 1;
+        // 根据类型获取状态字段
+        var statusField = (type === 'objective') ? 'objective_status' : 'subjective_status';
+        var partStatus = paperData[statusField] || 0; // 0未完成，1已完成
+        var overallStatus = paperData.status; // 整体试卷状态：-1缺考，0未开始，1进行中，2/3已交卷
+
+        var canEnter = false;
+        var statusText = '';
+        var statusClass = '';
+
+        // 判断卡片状态
+        if (overallStatus === -1) {
+            statusText = '缺考';
+            statusClass = 'closed';
+            canEnter = false;
+        } else if (overallStatus === 0) {
+            statusText = '未开始';
+            statusClass = 'closed';
+            canEnter = false;
+        } else if (overallStatus === 1) {
+            // 进行中，根据该部分是否已完成
+            if (partStatus === 1) {
+                statusText = '已完成';
+                statusClass = 'finished';
+                canEnter = false;
+            } else {
+                statusText = '进行中';
+                statusClass = 'ongoing';
+                canEnter = true;
+            }
+        } else if (overallStatus === 2 || overallStatus === 3) {
+            // 已交卷，两部分都应该已完成（但以防万一，也检查）
+            statusText = '已完成';
+            statusClass = 'finished';
+            canEnter = false;
+        } else {
+            statusText = '未知';
+            statusClass = 'closed';
+            canEnter = false;
+        }
+
+        // 名称
+        var name = (type === 'objective') ? '客观题部分' : '编程题部分';
+
+        // 时间范围（使用试卷的start_time和end_time）
+        var startTime = paperData.start_time;
+        var endTime = paperData.end_time;
+        var timeRange = formatTime(startTime) + ' - ' + formatTime(endTime);
+
+        // 额外提示
+        var extraTipHtml = '';
+        if (type === 'objective' && partStatus === 1) {
+            extraTipHtml = '<div class="paper-tip">客观题部分已完成，请进入编程题部分继续答题。</div>';
+        }
+        if (type === 'subjective' && partStatus === 1) {
+            extraTipHtml = '<div class="paper-tip">编程题部分已完成，请进入客观题部分继续答题。</div>';
+        }
+        if (overallStatus === -1) {
+            extraTipHtml = '<div class="paper-tip" style="background:#fff1f0;border-left-color:#f5222d;color:#f5222d;">您已缺考，无法进入考试。</div>';
+        }
+
+        var cardHtml = `
+            <div class="paper-card" data-type="${type}">
+                <div class="paper-header">
+                    <span class="paper-name">${name}</span>
+                    <span class="paper-status ${statusClass}">${statusText}</span>
+                </div>
+                <div class="paper-info">
+<!--                    <div>考试时间：${timeRange}</div>-->
+                    <div>总时长90分钟（客观题+编程题），请合理分配客观题与编程题的作答时间。</div>
+                    ${overallStatus === -1 ? '<div style="color:#f5222d;">您已缺考</div>' : ''}
+                </div>
+                ${extraTipHtml}
+                <div class="paper-btn">
+                    <button class="enter-btn" ${!canEnter ? 'disabled' : ''}>立即答题</button>
+                </div>
+            </div>
+        `;
+        $('#papersContainer').append(cardHtml);
+    }
+
+    // ======================== 加载卡片 ========================
+    function loadPapers(paperData) {
+        $('#papersContainer').empty();
+        renderCard('objective', paperData);
+        renderCard('subjective', paperData);
+    }
+
+    // ======================== 按钮点击事件 ========================
+    $(document).on('click', '.enter-btn', function() {
+        if (!$("#privacy").is(':checked')) {
+            layer.msg("请先阅读考试须知并勾选同意！", {icon: 0});
+            return;
+        }
+
+        var $card = $(this).closest('.paper-card');
+        var type = $card.data('type'); // 'objective' 或 'subjective'
+
+        // 显示加载层
+        // var index = layer.load(2, {
+        //     content: '<span class="custom-text">正在进入' + (type === 'objective' ? '客观题' : '编程题') + '答题，请稍候...</span>',
+        //     skin: 'custom-loading-class'
+        // });
+
+        setTimeout(function (){
+            $.ajax({
+                url: "/index/Exam/startAndAnswerPaper",
+                data: JSON.stringify({ type: type }),
+                dataType: 'json',
+                type: 'post',
+                contentType: 'application/json',
+                success: function (res) {
+                    // layer.close(index);
+                    if (res.code == 200) {
+                        // 存储类型到 sessionStorage，然后跳转
+                        sessionStorageManager.set('question_type', type, 3600);
+                        window.location.href = "/exam_jts_program/answer_oj.html";
+                    } else if (res.code == 402) {
+                        layer.msg(res.msg, {icon: 5, time: 2500});
+                    } else {
+                        layer.msg(res.msg, {icon: 5, time: 2500});
+                    }
+                },
+                error: function () {
+                    layer.close(index);
+                    layer.msg("网络请求失败，请重试", {icon: 5, time: 2000});
+                }
+            });
+        },200);
+    });
+
+    // ======================== 页面初始化 ========================
+    function init() {
+        $.ajax({
+            url: "/index/Exam/paper",
+            data: "{}",
+            dataType: 'json',
+            type: 'post',
+            success: function (res) {
+                if (res.code == 400) {
+                    layer.msg(res.msg, {icon: 5, time: 2500}, function () {
+                        history.back();
+                    });
+                } else {
+                    // 显示标题和须知（注意字段名：notice 还是 explain？根据接口，使用 notice）
+                    $('#title').html(res.data.title);
+                    $('.notice').html(res.data.notice || res.data.explain);
+
+                    // 加载卡片
+                    loadPapers(res.data);
+                }
+            }
+        });
+    }
+
+    init();
+</script>
+</body>
+</html>

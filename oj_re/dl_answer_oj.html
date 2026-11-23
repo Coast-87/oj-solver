@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html>
+<head lang="en">
+    <meta charset="UTF-8">
+    <title>正式答题</title>
+    <link rel="stylesheet" href="css/public.css?v=1.0.0100023"/>
+    <link rel="stylesheet" href="css/main.css?v=1.0.031345"/>
+    <link rel="stylesheet" href="css/mainM.css?v=1.0.021" media="screen and (max-width: 768px)"/>
+    <link rel="stylesheet" href="/static/layui/dist/css/layui.css">
+    <link rel="stylesheet" href="js/codemirror5-master/lib/codemirror.css">
+    <link rel="stylesheet" href="js/codemirror5-master/theme/dracula.css">
+    <script src="/static/js/jquery-3.4.1.min.js?v=1.0.1"></script>
+    <script src="/static/layui/dist/layui.js?v=1.0.1"></script>
+    <script src="js/sessionStorageWithExpiry.js?v=1.0.01"></script>
+    <script src="js/md5.min.js?v=1.0.1"></script>
+    <script src="js/utils.js?v=1.0.03161"></script>
+    <!-- ====== 监控模块（按依赖顺序加载） ====== -->
+    <script src="js/common.js?v=1.0.0211"></script>
+    <script src="js/qrcode.js?v=1.0.0211"></script>
+    <script src="js/qrcodeManager.js?v=1.0.4135"></script>
+    <script src="js/camera.js?v=1.02101"></script>
+    <script src="js/screenRecorder.js?v=1.0.954"></script>
+    <script src="js/pageLeaveTracker.js?v=1.0.3999"></script>
+    <script src="js/fullscreen.js?v=1.0.0321"></script>
+    <script src="js/watermarkManager.js?v=1.0.01334400"></script>
+    <script src="js/monitoring.js?v=1.0.0345"></script>
+    <!-- ====== 编辑器 ====== -->
+    <script src="js/codemirror5-master/src/codemirror.min.js"></script>
+    <style>
+        .CodeMirror-scroll { margin-bottom: 0; margin-right: 0; padding-bottom: 0; }
+        .CodeMirror { height: 700px; }
+
+        .oj_title {
+            position: fixed !important;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 9999;
+        }
+        .page_container,
+        .oj_center {
+            padding-top: 45px;
+        }
+        /* 图片上传样式（B 套） */
+        .crmeb-upload-card:hover {
+            border-color: #409eff !important;
+            background-color: #f0f9ff;
+        }
+        .crmeb-upload-card .remove-img:hover {
+            background-color: rgba(0,0,0,0.8);
+        }
+        .oj_title{
+            margin-top: 0px !important;
+        }
+        .answer_main img{
+            max-width: 100% !important;
+        }
+    </style>
+</head>
+<body>
+
+<div class="page_container">
+    <div class="oj_center">
+        <!-- 标题 -->
+        <div class="oj_title"><span id="title"></span></div>
+        <!-- 倒计时 -->
+        <div class="countdown-container" style="display: none;">
+            <div class="countdown">
+                <div class="digit-group">
+                    <div class="digit-block"><div class="digit-card"><div class="digit-face digit-front">0</div><div class="digit-face digit-back">0</div></div></div>
+                    <div class="digit-block"><div class="digit-card"><div class="digit-face digit-front">0</div><div class="digit-face digit-back">0</div></div></div>
+                </div>
+                <div class="separator">:</div>
+                <div class="digit-group">
+                    <div class="digit-block"><div class="digit-card"><div class="digit-face digit-front">0</div><div class="digit-face digit-back">0</div></div></div>
+                    <div class="digit-block"><div class="digit-card"><div class="digit-face digit-front">0</div><div class="digit-face digit-back">0</div></div></div>
+                </div>
+                <div class="separator">:</div>
+                <div class="digit-group">
+                    <div class="digit-block"><div class="digit-card"><div class="digit-face digit-front">0</div><div class="digit-face digit-back">0</div></div></div>
+                    <div class="digit-block"><div class="digit-card"><div class="digit-face digit-front">0</div><div class="digit-face digit-back">0</div></div></div>
+                </div>
+            </div>
+        </div>
+        <div class="exam_notic">
+            <p class="exam-notice">考试须知</p>
+            <div class="notice"></div>
+        </div>
+        <div class="answer_area">
+            <div class="answer_top clearfix">
+                <div class="answer_title"></div>
+                <div class="answer_time">
+                    <p>截止时间</p>
+                    <p class="time"></p>
+                </div>
+            </div>
+            <input type="hidden" name="id" id="id">
+            <!-- ====== 客观题区域（单选、多选、判断、填空） ====== -->
+            <div class="answer_main answer_main_keguan" style="display: none;">
+                <div class="dt_area">
+                    <div class="question question_keguan"></div>
+                    <div class="qsub">
+                        <input type="button" class="ansub1" name="answer" value="提交" onclick="submitAnswer()">
+                        <input type="button" class="ansub2" name="finishnow" value="交卷" onclick="submitHand()">
+                    </div>
+                </div>
+            </div>
+            <!-- ====== 主观题区域（编程、图片上传） ====== -->
+            <div class="answer_main answer_main_zhuguan" style="display: none;">
+                <div class="sc_question"></div>
+                <div class="sc_dt_area">
+                    <!-- ====== 编程题编辑器 ====== -->
+                    <div class="code_selection" style="display: none;">
+                        <select name="codeSelection" id="codeSelection">
+                            <option value="c">C语言(gcc 9.2.0 C11)</option>
+                            <option value="cpp">C++(g++ 9.2.0 C++14)</option>
+                            <option value="java">Java(java 11.0.4)</option>
+                            <option value="python">Python(python 3.8.0)</option>
+                        </select>
+                        <div class="editor_name">代码编辑器(text/x-csrc)</div>
+                    </div>
+                    <textarea class="editor_box" id="code-editor"></textarea>
+                    <div class="io_container" style="display: none;">
+                        <div class="io_box">
+                            <div class="io_title">输入</div>
+                            <textarea class="io_content" id="inputArea" placeholder="点击填写输入样例"></textarea>
+                        </div>
+                        <div class="io_box">
+                            <div class="io_title">输出</div>
+                            <textarea class="io_content" id="outputArea" placeholder="程序输出将显示在这里..." readonly></textarea>
+                        </div>
+                    </div>
+                    <div class="qsub-editor" style="display: none;">
+                        <input type="button" class="ancom1" name="answer" value="点击在线运行" onclick="submitCompile()" style="background-color: #00a0e9">
+                    </div>
+                    <div style="color: #d32f2f; text-align: center; font-weight: bold; font-size: 16px; line-height: 1.8; background: #fff3f3; padding: 15px 20px; border-radius: 8px; border: 1px solid #ffcdd2;" class="programming-tips">
+                        <p style="font-size: 18px; margin-bottom: 8px;">⚠️ 编程题作答必读</p>
+                        <p><span style="color: #1976d2;">① 在线运行（调试）</span> —— 点击【点击在线运行】可输入测试数据，查看程序输出。此步骤<strong>仅供调试</strong>，不计入成绩。</p>
+                        <p style="font-size: 18px;"><span style="color: #d32f2f;">② 提交判分</span> —— 代码确认无误后，<strong>必须</strong>点击下方的【点击提交此题代码】按钮！只有提交的代码才会被评分，未提交视为未作答。</p>
+                    </div>
+                    <!-- ====== 图片上传（B 套 type=8） ====== -->
+                    <div class="image-upload-area" style="display: none;">
+                        <!-- 内容由 utils.js 动态生成 -->
+                    </div>
+                    <!-- 提交按钮 -->
+                    <div class="qsub" style="margin-top:10px;">
+                        <input type="button" class="ansub1" name="answer" value="点击提交此题代码" onclick="submitAnswer()" style="width: 400px;">
+                        <input type="button" class="ansub2" name="finishnow" value="交卷" onclick="submitHand()" style="width: 400px;">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<!-- ====== 答题卡 ====== -->
+<div class="dt_card_float" onclick="answerCard();"><img src="images/dt_card_float.png" width="133" height="230" alt="datika"/></div>
+<div class="dt_card_box" style="z-index: 10000">
+    <div class="dt_card_title"><span>答题卡</span></div>
+    <div class="dt_card_list"></div>
+</div>
+<!-- ====== 水印容器 ====== -->
+<div id="watermark-container"></div>
+<!-- ====== 摄像头弹窗（A 套） ====== -->
+<div id="cameraModal" class="custom-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <i class="layui-icon layui-icon-camera" style="font-size: 24px;"></i>
+            <h3>摄像头未开启</h3>
+            <span class="close-modal">&times;</span>
+        </div>
+        <div class="modal-body">
+            <div class="modal-icon"><i class="layui-icon layui-icon-face-cry" style="font-size: 64px; color: #ff9800;"></i></div>
+            <div class="modal-message">
+                <p>检测到您的摄像头已关闭。根据考试要求，摄像头必须全程开启以确保考试公平性。</p>
+                <p>请立即重启摄像头，否则将无法继续答题。</p>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button id="restartCameraBtnModal" class="modal-btn primary"><i class="layui-icon layui-icon-refresh"></i> 重启摄像头</button>
+            <button class="modal-btn secondary close-modal">取消</button>
+        </div>
+    </div>
+</div>
+
+<!-- ====== 摄像头成功弹窗（A 套） ====== -->
+<div id="successModal" class="custom-modal">
+    <div class="modal-content">
+        <div class="modal-header success">
+            <i class="layui-icon layui-icon-face-smile" style="font-size: 24px;"></i>
+            <h3>摄像头已开启</h3>
+            <span class="close-modal">&times;</span>
+        </div>
+        <div class="modal-body">
+            <div class="modal-icon"><i class="layui-icon layui-icon-ok-circle" style="font-size: 64px; color: #4caf50;"></i></div>
+            <div class="modal-message">
+                <p>您的摄像头已成功重启！</p>
+                <p>您现在可以继续答题。请确保摄像头全程开启，不要遮挡或关闭摄像头。</p>
+            </div>
+        </div>
+        <div class="modal-footer"><button class="modal-btn primarys close-modal">确认</button></div>
+    </div>
+</div>
+<!-- ====== 屏幕录制弹窗（B 套） ====== -->
+<div id="screenModal" class="custom-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <i class="layui-icon layui-icon-screen" style="font-size: 24px;"></i>
+            <h3>屏幕共享未开启</h3>
+            <span class="close-modal">&times;</span>
+        </div>
+        <div class="modal-body">
+            <div class="modal-icon"><i class="layui-icon layui-icon-face-cry" style="font-size: 64px; color: #ff9800;"></i></div>
+            <div class="modal-message">
+                <p>检测到您的屏幕共享已关闭。根据考试要求，必须全程共享屏幕以确保考试公平性。</p>
+                <p>请立即开启屏幕共享，否则将无法继续答题。</p>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button id="restartScreenBtnModal" class="modal-btn primary"><i class="layui-icon layui-icon-refresh"></i> 重新开启屏幕共享</button>
+            <button class="modal-btn secondary close-modal">取消</button>
+        </div>
+    </div>
+</div>
+<!-- ====== 屏幕录制成功弹窗（B 套） ====== -->
+<div id="screenSuccessModal" class="custom-modal">
+    <div class="modal-content">
+        <div class="modal-header success">
+            <i class="layui-icon layui-icon-face-smile" style="font-size: 24px;"></i>
+            <h3>屏幕共享已开启</h3>
+            <span class="close-modal">&times;</span>
+        </div>
+        <div class="modal-body">
+            <div class="modal-icon"><i class="layui-icon layui-icon-ok-circle" style="font-size: 64px; color: #4caf50;"></i></div>
+            <div class="modal-message">
+                <p>您的屏幕共享已成功开启！</p>
+                <p>您现在可以继续答题。请确保屏幕共享全程开启，不要关闭或切换窗口。</p>
+            </div>
+        </div>
+        <div class="modal-footer"><button class="modal-btn primarys close-modal">确认</button></div>
+    </div>
+</div>
+<!-- ====== 全屏遮罩 ====== -->
+<div id="fullscreenOverlay"></div>
+<!-- ====== 主脚本 ====== -->
+<script>
+    // ==================== 全局变量 ====================
+    let rankCid = null;
+    let scoreTimer = null;
+    let editorInstance = null;
+    const submitInterval = 5;
+    const submitAnswerInterval = 30;
+    var CURRENT_TYPE = sessionStorageManager.get('question_type') || 'objective';
+    let paper_id = null, uid = null, oj_id = null, qid = null, is_jump = 1;
+
+    let codeResultTimer = null;       // 提交评分轮询
+    let compileResultTimer = null;    // 在线运行轮询
+    const POLL_INTERVAL = 5000;       // 5 秒
+    const POLL_TIMEOUT  = 60 * 1000;  // 60 秒兜底
+
+    function clearCodeResultPoll() {
+        if (codeResultTimer) { clearInterval(codeResultTimer); codeResultTimer = null; }
+    }
+    function clearCompileResultPoll() {
+        if (compileResultTimer) { clearInterval(compileResultTimer); compileResultTimer = null; }
+    }
+    function clearAllPollTimers() {
+        clearCodeResultPoll();
+        clearCompileResultPoll();
+    }
+
+    // ==================== 工具函数 ====================
+    function programmingInit(answer) {
+        initEditor();
+        if (answer.code) editorInstance.setValue(answer.code);
+        else editorInstance.setValue('');
+        setTimeout(() => editorInstance.refresh(), 50);
+    }
+
+    function initEditor() {
+        const inputArea = document.getElementById('inputArea');
+        if (inputArea) inputArea.value = "";
+        const outputArea = document.getElementById('outputArea');
+        if (outputArea) outputArea.value = "";
+        if (!editorInstance) {
+            const textarea = document.getElementById('code-editor');
+            if (textarea) {
+                editorInstance = CodeMirror.fromTextArea(textarea, {
+                    lineNumbers: true, indentUnit: 0, smartIndent: true, matchBrackets: true,
+                    autoCloseBrackets: true, theme: "dracula", mode: "text/x-csrc", tabSize: 4,
+                    indentWithTabs: false, lineWrapping: true
+                });
+            }
+        }
+        return editorInstance;
+    }
+
+    function isMobileDevice() {
+        const userAgent = navigator.userAgent || navigator.vendor || window.opera;
+        const mobileRegex = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|mobile|CriOS/i;
+        return mobileRegex.test(userAgent);
+    }
+
+    function applyAntiCopyProtection() {
+        // document.addEventListener('contextmenu', (e) => {if (!e.target.closest('.CodeMirror')) { e.preventDefault(); layer.msg('考试期间禁止右键操作', { icon: 5, time: 2000 }); return false; }});
+        // document.addEventListener('copy', (e) => {if (!e.target.closest('.CodeMirror')) { e.preventDefault(); layer.msg('考试期间禁止复制内容', { icon: 5, time: 2000 }); return false; }});
+        // document.addEventListener('cut', (e) => {if (!e.target.closest('.CodeMirror')) { e.preventDefault(); layer.msg('考试期间禁止剪切内容', { icon: 5, time: 2000 }); return false; }});
+        // document.addEventListener('selectstart', (e) => {if (!e.target.closest('.CodeMirror')) { e.preventDefault(); return false; }});
+        // document.addEventListener('dragstart', (e) => {if (!e.target.closest('.CodeMirror')) { e.preventDefault(); return false; }});
+    }
+
+    // ==================== 核心业务流程 ====================
+    $(function() {
+        const detectNavigationType = () => {
+            const navEntries = performance.getEntriesByType('navigation');
+            if (navEntries.length > 0) return (navEntries[0].type === 'reload' || navEntries[0].type === 'back_forward') ? 0 : 1;
+            if (performance.navigation) return performance.navigation.type === performance.navigation.TYPE_RELOAD ? 0 : 1;
+            return sessionStorage.getItem('exam_visited') ? 0 : 1;
+        };
+        if (!sessionStorage.getItem('exam_visited')) sessionStorage.setItem('exam_visited', 'true');
+        applyAntiCopyProtection();
+        is_jump = detectNavigationType();
+        paper();
+    });
+
+    // ===== 获取试卷信息 =====
+    async function paper() {
+        try {
+            const res = await ajax.post('/index/Exam/paper', {});
+            if (res.code == 400) {
+                layer.msg(res.msg, { icon: 5, time: 2500 }, () => history.back());
+                return;
+            }
+            if (res.data.status == 0) {
+                layer.msg('请从正确链接进入！！！', { time: 1500 }, () => history.back());
+                return;
+            } else if (res.data.status == -1) {
+                layer.msg('您已缺考，不可再答题！！！', { time: 1500 }, () => history.back());
+                return;
+            } else if (res.data.status == 2 || res.data.status == 3) {
+                layer.msg('您已交卷，不可再答题！！！', { time: 1500 }, () => location.href = "/exam_jts_program/result.html");
+                return;
+            }
+
+            card();
+            user(res.data.title);
+            paper_id = res.data.id;
+            uid = res.data.uid;
+            rankCid = res.data.cid;
+            $('#title').html(res.data.title);
+            $('.notice').html(res.data.notice);
+            $('.time').html(utilsManager.formatTimestamp(res.data.rated_end_time));
+            // $('.time').html(utilsManager.formatTimestamp(res.data.rated_end_time - 120));
+            const remainingSeconds = res.data.rated_end_time - res.data.now_time;
+            initCountdown(remainingSeconds);
+
+            if (res.data.language) {
+                try {
+                    console.log(JSON.parse(res.data.language))
+                    window.examLanguage = JSON.parse(res.data.language);
+                    if (!Array.isArray(window.examLanguage)) window.examLanguage = [];
+                } catch (e) {
+                    window.examLanguage = [];
+                }
+            } else {
+                window.examLanguage = [];
+            }
+            // ===== 题型状态检查 =====
+            var serverType = res.data.question_type || 'objective';
+            if (serverType !== CURRENT_TYPE) {
+                CURRENT_TYPE = serverType;
+                sessionStorageManager.set('question_type', CURRENT_TYPE, 3600);
+            }
+            var objectiveStatus = res.data.objective_status || 0;
+            var subjectiveStatus = res.data.subjective_status || 0;
+            if (CURRENT_TYPE === 'objective' && objectiveStatus == 1) {
+                layer.msg('您已交卷客观题，不可重复进入', { icon: 5, time: 2500 }, () => location.href = "/exam_jts_program/examNotice.html");
+                return;
+            }
+            if (CURRENT_TYPE === 'subjective' && subjectiveStatus == 1) {
+                layer.msg('您已交卷主观题，不可重复进入', { icon: 5, time: 2500 }, () => location.href = "/exam_jts_program/examNotice.html");
+                return;
+            }
+
+            // ===== 初始化监控编排器（摄像头 + 屏幕录制 + 二维码 + 离开页面） =====
+            if (window.MonitoringOrchestrator) {
+                await MonitoringOrchestrator.init(res.data);
+                if (isMobileDevice()) {
+                    if (MonitoringOrchestrator.screen) {
+                        MonitoringOrchestrator.screen.destroy();
+                        MonitoringOrchestrator.screen = null;
+                    }
+                }
+            }
+        } catch (e) {
+            console.error('paper() 请求失败:', e);
+            layer.msg('加载试卷失败，请刷新重试', { icon: 5 });
+        }
+    }
+
+    // ===== 用户信息（水印） =====
+    function user(title) {
+        ajax.post('/index/User/user', {})
+            .then(res => {
+                if (res.data && window.watermarkManager) {
+                    window.watermarkManager.generate(res.data.name + '-' + title, {
+                        watermark_color: '#2b3a4a',   // 比 #3d4c5e 深三档
+                        watermark_alpha: 0.42,        // 配合深色，透明度略提到 0.38
+                        watermark_fontsize: '14px',
+                        watermark_angle: -25,
+                        watermark_density: 'low'
+                    });
+                }
+            })
+            .catch(() => {});
+    }
+
+    // ===== 答题卡 =====
+    function card() {
+        ajax.post('/index/Exam/cardPaper', { 'is_jump': is_jump })
+            .then(res => {
+                if (res.code == 400) {
+                    layer.msg(res.msg, { icon: 5, time: 2500 }, () => history.back());
+                } else {
+                    sessionStorageManager.set('card', res.data, 5400);
+                    question(res.data[0].qid);
+                }
+            })
+            .catch(() => layer.msg('加载答题卡失败', { icon: 5 }));
+    }
+
+    // ===== 获取题目 =====
+    function question(id) {
+        clearAllPollTimers();
+        ajax.post('/index/Exam/questionInfo', { id: id })
+            .then(res => {
+                if (res.code == 400) {
+                    layer.msg(res.msg, { icon: 5, time: 2500 }, () => history.back());
+                } else if (res.code == 500) {
+                    layer.msg(res.msg, { icon: 5, time: 5000 });
+                } else {
+                    const type = res.data.question_type;
+
+                    // ===== 根据题型渲染 =====
+                    if (type == 1) {
+                        utilsManager.singleChoiceQuestion(res);
+                    } else if (type == 2) {
+                        utilsManager.multipleChoiceQuestions(res);
+                    } else if (type == 3) {
+                        utilsManager.singleChoiceQuestion(res);
+                    } else if (type == 5) {
+                        utilsManager.blanksChoiceQuestion(res);
+                    } else if (type == 4) {
+                        if (!res.data.oj_id) {
+                            layer.alert('此题目有误，不可进行oj算分，请尽快联系赛事负责人修改，此题暂不显示，赛事负责人修改后可重新显示！');
+                            return false;
+                        }
+                        oj_id = res.data.oj_id;
+                        utilsManager.programmingQuestions(res);
+                        // 显示编程相关 UI
+                        $('.code_selection').show();
+                        $('.io_container').show();
+                        $('.qsub-editor').show();
+                        $('.programming-tips').show();
+                        $('.image-upload-area').hide();
+                    } else if (type == 8) {
+                        // ===== B 套：图片上传题型 =====
+                        utilsManager.imageUploadQuestion(res);
+                        $('.code_selection').hide();
+                        $('.io_container').hide();
+                        $('.qsub-editor').hide();
+                        $('.programming-tips').hide();
+                        $('.image-upload-area').show();
+                    }
+
+                    // ===== 根据题型控制全屏 =====
+                    if (window.MonitoringOrchestrator) {
+                        MonitoringOrchestrator.handleQuestionTypeChange(type);
+                    }
+
+                    // ===== 更新答题卡 =====
+                    utilsManager.processQuestions(utilsManager.groupByQuestionType(sessionStorageManager.get('card')));
+                    document.getElementsByClassName("dt_card_box")[0].style.display = "none";
+                    qid = res.data.id;
+
+                    // ===== 更新监控器的当前题目 ID =====
+                    if (window.MonitoringOrchestrator) {
+                        MonitoringOrchestrator.updateCurrentQuestionId(qid);
+                    }
+                }
+            })
+            .catch(() => layer.msg('加载题目失败', { icon: 5 }));
+    }
+
+    // ===== 收集答案 =====
+    function collectAnswer() {
+        const qid = $('#id').val();
+        const questionType = window.currentQuestionType;
+        let answer;
+
+        if (questionType === 4) {
+            if (!editorInstance) { layer.msg('编辑器加载中，加载完成后再提交', { icon: 5 }); return; }
+            const language = $('#codeSelection').val();
+            const code = editorInstance.getValue();
+            if (!code.trim()) { layer.msg('请在编辑器里填写本题答案代码再提交！', { icon: 5 }); return; }
+            answer = { language, code };
+
+        } else if (questionType === 8) {
+            const imageUrl = $(`#answerImage_${qid}`).val();
+            if (!imageUrl || imageUrl === '') {
+                layer.msg('请上传图片答案', { icon: 5 });
+                return;
+            }
+            answer = imageUrl;
+
+        } else {
+            if (questionType === 2) {
+                const selected = $('.answer_choice input[name="answer"]:checked');
+                answer = selected.map((i, el) => el.value).get();
+                if (answer.length === 0) { layer.msg('请至少选择一个答案', { icon: 5 }); return; }
+            } else if (questionType === 5) {
+                const answerArr = $(".fill_item input").map(function() { return $(this).val().trim(); }).get();
+                if (answerArr.every(ans => ans === "")) { layer.msg('您未作答此题，请作答！', { icon: 5 }); return false; }
+                if (answerArr.some(ans => ans === "")) {
+                    return new Promise((resolve) => {
+                        layer.confirm('您的题目未完全作答完，是否提交？', { icon: 3, title: '提交确认', btn: ['确定', '取消'] },
+                            function() { resolve({ qid, type: questionType, answer: answerArr }); },
+                            function() { layer.msg('已取消提交'); resolve(null); });
+                    });
+                }
+                return { qid, type: questionType, answer: answerArr };
+            } else {
+                const selected = $('.question_keguan input[name="answer"]:checked');
+                if (selected.length === 0) { layer.msg('请选择一个答案', { icon: 5 }); return; }
+                answer = [selected.val()];
+            }
+        }
+        return { qid, type: questionType, answer };
+    }
+
+    // ===== 提交答案 =====
+    async function submitAnswer() {
+        // 检查摄像头和屏幕录制状态
+        if (window.MonitoringOrchestrator) {
+            if (!MonitoringOrchestrator.checkCameraStatus()) return;
+            if (!MonitoringOrchestrator.checkScreenStatus()) return;
+        }
+
+        const data = await collectAnswer();
+        if (!data) return;
+
+        // 编程题特殊处理
+        if (data.type == 4) {
+            const now = Date.now();
+            const lastSubmitTime = sessionStorageManager.get('lastSubmitAnswerTime') || 0;
+            if (now - lastSubmitTime < submitAnswerInterval * 1000) {
+                const remaining = Math.ceil((submitAnswerInterval * 1000 - (now - lastSubmitTime)) / 1000);
+                layer.msg(`请等待 ${remaining} 秒后再提交`, { icon: 5, time: 1500 });
+                return;
+            }
+
+            layer.confirm(`<div style="padding:20px;"><h3>小提示</h3><p>请先编译执行查看代码是否无问题，确认没问题之后再提交~</p><p style="color:#E53935">提交功能限制三十秒钟提交一次，确定要提交吗？</p></div>`, {
+                title: false, btn: ['确认提交', '我再检查下'], btnAlign: 'c', area: ['400px', 'auto'],
+                btn1: function() {
+                    sessionStorageManager.set('lastSubmitAnswerTime', now, submitAnswerInterval);
+                    layer.closeAll();
+                    // ===== 屏蔽：提交后不再操作输出区，也不再轮询评分 =====
+                    const outputArea = document.getElementById('outputArea');
+                    outputArea.value = "代码提交中...\n";
+                    ajax.postJSON('/index/Submit/submitAnswer', data)
+                        .then(res => {
+                            if (res.code === 200) {
+                                let cardData = sessionStorageManager.get('card');
+                                const targetIndex = cardData.findIndex(item => item.qid == data.qid);
+                                if (targetIndex != -1) {
+                                    let answerValue = data.answer.code;
+                                    let item = { 'c': 1, 'cpp': 2, 'java': 3, 'python': 4 };
+                                    cardData[targetIndex].language_type = item[data.answer.language];
+                                    cardData[targetIndex].status = 1;
+                                    cardData[targetIndex].anwer = answerValue;
+                                    sessionStorageManager.set('card', cardData, 5400);
+                                    utilsManager.processQuestions(utilsManager.groupByQuestionType(sessionStorageManager.get('card')));
+                                }
+                                // ===== 屏蔽：不写输出区、不轮询评分 =====
+                                outputArea.value += "代码已提交，请等待评分结果...\n";
+                                pollCodeResult(res.data.data, outputArea);
+                                // layer.alert('代码已提交，请点击答题卡选择别的题目做答', { icon: 6 });
+                            } else if (res.code == 400) {
+                                layer.msg(res.msg, { icon: 5, time: 2500 }, () => history.back());
+                            } else {
+                                layer.msg(res.msg, { icon: 5, time: 2500 });
+                            }
+                        })
+                        .catch(() => layer.msg('提交失败', { icon: 5 }));
+                }
+            });
+            return;
+        }
+
+        ajax.postJSON('/index/Submit/submitAnswer', data)
+            .then(res => {
+                if (res.code === 200) {
+                    layer.msg('提交答案成功', { icon: 6, time: 1500 }, function() {
+                        let cardData = sessionStorageManager.get('card');
+                        const targetIndex = cardData.findIndex(item => item.qid == data.qid);
+                        if (targetIndex != -1) {
+                            let answerValue = Array.isArray(data.answer) ? data.answer.join(',') : String(data.answer);
+                            cardData[targetIndex].status = 1;
+                            cardData[targetIndex].anwer = answerValue;
+                            sessionStorageManager.set('card', cardData, 5400);
+                            handleQuestionNavigation(cardData, targetIndex, 0);
+                        }
+                    });
+                } else if (res.code == 400) {
+                    layer.msg(res.msg, { icon: 5, time: 2500 }, () => history.back());
+                } else {
+                    layer.msg(res.msg, { icon: 5, time: 2500 });
+                }
+            })
+            .catch(() => layer.msg('提交失败', { icon: 5 }));
+    }
+
+    // ===== 轮询代码评测结果 =====
+    function pollCodeResult(custom_id, outputArea) {
+        clearCodeResultPoll();
+
+        const startTime = Date.now();
+        let inflight = false;
+        let failWroteOnce = false;
+
+        const timer = setInterval(function () {
+            // 60 秒兜底
+            if (Date.now() - startTime >= POLL_TIMEOUT) {
+                if (codeResultTimer === timer) {
+                    clearInterval(timer);
+                    codeResultTimer = null;
+                    outputArea.value += '\n获取评分结果超时。请点击答题卡重新进入本题查看，或重新提交。\n';
+                }
+                return;
+            }
+
+            if (inflight) return;
+            inflight = true;
+
+            $.ajax({
+                url: '/index/Submit/getCodeAnswerResult',
+                type: 'POST',
+                data: { custom_id: custom_id },
+                dataType: 'json',
+                cache: false,
+                timeout: POLL_INTERVAL + 2000
+            }).done(function (res) {
+                if (res && Number(res.code) === 200) {
+                    if (codeResultTimer === timer) {
+                        clearInterval(timer);
+                        codeResultTimer = null;
+                        displayResult(res.data, outputArea);
+                    }
+                }
+                // 其它状态码：静默继续等待
+            }).fail(function (xhr, status) {
+                if (!failWroteOnce) {
+                    failWroteOnce = true;
+                    if (codeResultTimer === timer) {
+                        outputArea.value += '网络异常，正在重试获取评分结果...\n';
+                    }
+                }
+            }).always(function () {
+                inflight = false;
+            });
+        }, POLL_INTERVAL);
+
+        codeResultTimer = timer;
+    }
+
+    function displayResult(data, textarea) {
+        let output = textarea.value;
+        if (data.error || (data.parsed_details && data.parsed_details.type === 'error')) {
+            const errorMsg = (data.parsed_details && data.parsed_details.type === 'error' && data.parsed_details.message)
+                ? data.parsed_details.message : (data.error || '未知错误');
+            output += `Compile error：\n${errorMsg}\n`;
+        } else {
+            //初赛要关掉
+            const totalScore = data.score;
+            const totalTime = data.time;
+            const totalMemory = data.memory;
+            output += `总分：${totalScore}分 | 总耗时：${totalTime}ms | 总内存：${totalMemory}KB\n`;
+            //
+
+            if (data.parsed_details && data.parsed_details.type === 'tests' && data.parsed_details.list) {
+                output += `\n测试点详情：\n`;
+                data.parsed_details.list.forEach(test => {
+                    output += `${test.num}. 得分 ${test.score} | 状态 ${test.info} | 耗时 ${test.time}ms | 内存 ${test.memory}KB\n`;
+                });
+            } else if (data.parsed_details && data.parsed_details.type === 'test') {
+                // output += `\n测试结果：${data.parsed_details.info}\n`;
+                if (data.parsed_details.out) output += `\n输出：${data.parsed_details.out}\n`;
+                output += `耗时：${data.parsed_details.test_time}ms，内存：${data.parsed_details.test_memory}KB\n`;
+            } else output += `无法解析详细测试结果\n`;
+        }
+        textarea.value = output;
+    }
+
+    // ===== 在线运行 =====
+    function submitCompile() {
+        const qid = $('#id').val();
+        if (!qid) { layer.msg('题目信息缺失，请刷新重试', { icon: 5 }); return; }
+        const language = $('#codeSelection').val();
+        const code = editorInstance ? editorInstance.getValue() : '';
+        const input = $('#inputArea').val();
+
+        if (!code.trim()) { layer.msg('请在编辑器里填写代码', { icon: 5 }); return; }
+        if (!input.trim()) { layer.msg('请在输入框里填写输入样例', { icon: 5 }); return; }
+
+        const now = Date.now();
+        const lastCompile = sessionStorageManager.get('lastCompileTime') || 0;
+        if (now - lastCompile < submitInterval * 1000) {
+            const remaining = Math.ceil((submitInterval * 1000 - (now - lastCompile)) / 1000);
+            layer.msg(`请等待 ${remaining} 秒后再运行`, { icon: 5, time: 1500 });
+            return;
+        }
+
+        const outputArea = document.getElementById('outputArea');
+        outputArea.value = '代码运行中...\n';
+
+        ajax.postJSON('/index/Submit/submitCode', { qid, language, code, input })
+            .then(res => {
+                if (res.code === 200) {
+                    sessionStorageManager.set('lastCompileTime', now, submitInterval);
+                    const custom_id = res.data.data;
+                    outputArea.value += '任务已提交，等待测评结果...\n';
+                    pollCompileResult(custom_id, outputArea);
+                } else if (res.code === 400) {
+                    layer.msg(res.msg, { icon: 5, time: 2500 }, () => history.back());
+                } else {
+                    layer.msg(res.msg || '运行失败', { icon: 5, time: 2500 });
+                    outputArea.value = '运行失败：' + (res.msg || '未知错误');
+                }
+            })
+            .catch(() => {
+                layer.msg('请求失败，请重试', { icon: 5 });
+                outputArea.value = '网络错误，请稍后再试';
+            });
+    }
+
+    function pollCompileResult(custom_id, outputArea) {
+        clearCompileResultPoll();
+
+        const startTime = Date.now();
+        let inflight = false;
+        let failWroteOnce = false; // 网络异常提示只写一次，防刷屏
+
+        const timer = setInterval(function () {
+            // ① 60 秒兜底，到点强制结束并写输出
+            if (Date.now() - startTime >= POLL_TIMEOUT) {
+                if (compileResultTimer === timer) {
+                    clearInterval(timer);
+                    compileResultTimer = null;
+                    outputArea.value += '\n获取运行结果超时。请稍后重新点击【在线运行】。\n';
+                }
+                return;
+            }
+
+            // ② 上一轮未回来，跳过本轮
+            if (inflight) return;
+            inflight = true;
+
+            $.ajax({
+                url: '/index/Submit/getCodeResult',
+                type: 'POST',
+                data: { custom_id: custom_id },
+                dataType: 'json',
+                cache: false,
+                timeout: POLL_INTERVAL + 2000
+            }).done(function (res) {
+                if (!res) return;
+                const code = Number(res.code);
+                if (code === 200) {
+                    if (compileResultTimer === timer) {
+                        clearInterval(timer);
+                        compileResultTimer = null;
+                        displayResult(res.data, outputArea);
+                    }
+                } else if (code === 201) {
+                    // 等待中，静默继续
+                } else {
+                    if (compileResultTimer === timer) {
+                        clearInterval(timer);
+                        compileResultTimer = null;
+                        outputArea.value += '获取结果失败：' + (res.msg || '未知错误') + '\n';
+                    }
+                }
+            }).fail(function (xhr, status) {
+                // 网络抖动：继续轮询到 60 秒兜底，但输出区只提示一次
+                if (!failWroteOnce) {
+                    failWroteOnce = true;
+                    if (compileResultTimer === timer) {
+                        outputArea.value += '网络异常，正在重试获取结果...\n';
+                    }
+                }
+            }).always(function () {
+                inflight = false;
+            });
+        }, POLL_INTERVAL);
+
+        compileResultTimer = timer;
+    }
+
+    // ===== 交卷 =====
+    function submitHand(force = 0) {
+        const handleSubmitResponse = (res) => {
+            if (res.code === 200) {
+                var allDone = res.data && res.data.all_done;
+                if (allDone) {
+                    layer.msg('全部交卷成功', { icon: 6, time: 2500 }, function() {
+                        if (window.MonitoringOrchestrator) MonitoringOrchestrator.destroyAll();
+                        location.href = "/exam_jts_program/result.html";
+                    });
+                } else {
+                    layer.msg('交卷成功', { icon: 6, time: 2500 }, function() {
+                        if (window.MonitoringOrchestrator) MonitoringOrchestrator.destroyAll();
+                        location.href = "/exam_jts_program/examNotice.html";
+                    });
+                }
+            } else if (res.code == 400) {
+                layer.msg(res.msg, { icon: 5, time: 2500 }, () => history.back());
+            } else {
+                layer.msg(res.msg, { icon: 5, time: 2500 });
+            }
+        };
+
+        if (force == 1) {
+            layer.msg('您已超时，正在交卷！', { time: 2000 });
+            setTimeout(() => {
+                ajax.post('/index/Submit/submitPaper', {})
+                    .then(handleSubmitResponse)
+                    .catch(() => layer.msg('网络错误', { icon: 5 }));
+            }, 1500);
+            return;
+        }
+
+        const cardData = sessionStorageManager.get('card');
+        const hasUnanswered = cardData.some(item => item.status == 0);
+        const warningHtml = hasUnanswered ? '<p style="color:#E53935">您还有未作答的题目，是否交卷？</p>' : '';
+        layer.confirm(`<div>${warningHtml}<p>请确保每题都已经点击"提交"按钮，若未点击无法保存答案。</p></div>`, {
+            title: '提示', btn: ['确认交卷', '我再检查下'],
+            btn1: () => {
+                ajax.post('/index/Submit/submitPaper', {})
+                    .then(handleSubmitResponse)
+                    .catch(() => layer.msg('网络错误', { icon: 5 }));
+            }
+        });
+    }
+
+    // ===== 题目导航 =====
+    function handleQuestionNavigation(cardData, currentIndex, next = 0) {
+        const totalQuestions = cardData.length;
+        let question_type = cardData[currentIndex].question_type;
+        if (currentIndex >= totalQuestions - 1) {
+            if (question_type != 4){
+                question(cardData[currentIndex].qid);
+                // layer.msg('已经是最后一题，请点击交卷', { icon: 0, time: 10000, btn: ['继续检查', '立即交卷'],btn1:function (){ question(cardData[currentIndex].qid);}, btn2: function() { submitHand(); } });
+            }
+        } else {
+            if (question_type == 4) {
+                let nextIndex = currentIndex + 1;
+                if (nextIndex < totalQuestions) question(cardData[nextIndex].qid);
+                else layer.msg('已是最后一题', { icon: 1 });
+            } else {
+                let nextIndex = currentIndex + 1;
+                while (nextIndex < totalQuestions && cardData[nextIndex].status === 1) nextIndex++;
+                if (nextIndex < totalQuestions) question(cardData[nextIndex].qid);
+                else layer.msg('所有题目已完成，请交卷', { icon: 1 });
+            }
+        }
+    }
+
+    // ===== 倒计时 =====
+    function initCountdown(remainingSeconds) {
+        const countdownElem = document.querySelector('.countdown');
+        const digitBlocks = Array.from(document.querySelectorAll('.digit-block'));
+        const timeGroups = [digitBlocks.slice(0, 2), digitBlocks.slice(2, 4), digitBlocks.slice(4, 6)];
+        let remaining = remainingSeconds;
+
+        function updateDisplay(time) {
+            const digits = time.split('').filter(d => d !== ':');
+            timeGroups.forEach((group, index) => {
+                const start = index * 2;
+                const currentDigits = digits.slice(start, start + 2);
+                currentDigits.forEach((digit, i) => {
+                    const block = group[i];
+                    const front = block.querySelector('.digit-front');
+                    const back = block.querySelector('.digit-back');
+                    if (front.textContent !== digit) {
+                        back.textContent = digit;
+                        block.querySelector('.digit-card').classList.add('flip');
+                        setTimeout(() => { front.textContent = digit; block.querySelector('.digit-card').classList.remove('flip'); }, 600);
+                    }
+                });
+            });
+        }
+
+        function updateState(remaining) {
+            countdownElem.classList.remove('warning', 'danger');
+            if (remaining <= 600) countdownElem.classList.add('warning');
+            if (remaining <= 300) countdownElem.classList.replace('warning', 'danger');
+        }
+
+        function tick() {
+            remaining--;
+            if (remaining <= 0) { clearInterval(timer); submitHand(1); return; }
+            updateState(remaining);
+            const hours = Math.floor(remaining / 3600).toString().padStart(2, '0');
+            const minutes = Math.floor((remaining % 3600) / 60).toString().padStart(2, '0');
+            const seconds = (remaining % 60).toString().padStart(2, '0');
+            updateDisplay(`${hours}:${minutes}:${seconds}`);
+        }
+
+        let timer = setInterval(tick, 1000);
+        tick();
+        window.addEventListener('beforeunload', () => clearInterval(timer));
+    }
+
+    // ===== 答题卡切换 =====
+    function answerCard() { $(".dt_card_box").first().toggle(); }
+
+    // ===== 页面关闭清理 =====
+    $(window).on('beforeunload', function() {
+        if (scoreTimer) clearInterval(scoreTimer);
+        clearAllPollTimers();
+    });
+
+    // 暴露全局函数
+    window.submitAnswer = submitAnswer;
+    window.submitHand = submitHand;
+    window.submitCompile = submitCompile;
+    window.nextQuestion = function() {
+        let cardData = sessionStorageManager.get('card');
+        const targetIndex = cardData.findIndex(item => item.qid == qid);
+        handleQuestionNavigation(cardData, targetIndex, 1);
+    };
+    window.answerCard = answerCard;
+    window.programmingInit = programmingInit;
+    window.question = question;
+</script>
+</body>
+</html>

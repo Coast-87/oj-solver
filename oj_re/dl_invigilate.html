@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>手机监考系统</title>
+    <script src="/static/js/jquery-3.4.1.min.js"></script>
+    <script src="/static/layui/src/layui.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Microsoft YaHei', 'SimSun', sans-serif;
+        }
+
+        body {
+            background: #f0f2f5;
+            min-height: 100vh;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #333;
+            background-image: linear-gradient(to bottom, #e8f4f8, #f0f2f5);
+        }
+
+        .container {
+            width: 100%;
+            max-width: 500px;
+            background: #fff;
+            border-radius: 10px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+            border: 1px solid #ddd;
+        }
+
+        .header {
+            text-align: center;
+            padding: 20px 15px;
+            background: #1e88e5;
+            color: white;
+            position: relative;
+            border-bottom: 1px solid #1976d2;
+        }
+
+        .header h1 {
+            font-size: 22px;
+            margin-bottom: 8px;
+            font-weight: 600;
+            letter-spacing: 1px;
+        }
+
+        .status {
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .status-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: #4CAF50;
+            margin-right: 8px;
+        }
+
+        .camera-container {
+            padding: 15px;
+            position: relative;
+        }
+
+        .camera-title {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 10px;
+            color: #333;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .camera-preview {
+            width: 100%;
+            height: 280px;
+            background: #000;
+            border-radius: 8px;
+            overflow: hidden;
+            position: relative;
+            border: 1px solid #ddd;
+        }
+
+        #video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* 视频镜像 */
+        }
+
+        .camera-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            color: white;
+            text-align: center;
+            padding: 20px;
+            display: none;
+            /* 解决镜像问题：覆盖层不需要镜像 */
+            transform: scaleX(1) !important;
+        }
+
+        .camera-overlay i {
+            font-size: 40px;
+            margin-bottom: 15px;
+            color: #f44336;
+        }
+
+        .camera-overlay p {
+            font-size: 16px;
+            margin-bottom: 8px;
+        }
+
+        .controls {
+            padding: 15px;
+            /*display: flex;*/
+            justify-content: space-between;
+            background: #f9f9f9;
+            border-top: 1px solid #eee;
+        }
+
+        .control-btn {
+            width: 100%;
+            margin-top: 10px;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            background: #fff;
+            color: #333;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+
+        .control-btn i {
+            margin-right: 8px;
+            font-size: 18px;
+        }
+
+        .control-btn:hover {
+            background: #f0f0f0;
+            border-color: #ccc;
+        }
+
+        .control-btn:active {
+            background: #e0e0e0;
+            transform: translateY(1px);
+        }
+
+        .instructions {
+            padding: 15px;
+            background: #fff;
+            border-top: 1px solid #eee;
+        }
+
+        .instructions h3 {
+            font-size: 16px;
+            margin-bottom: 12px;
+            color: #1e88e5;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .instructions ul {
+            list-style-type: none;
+        }
+
+        .instructions li {
+            padding: 8px 0;
+            position: relative;
+            padding-left: 25px;
+            font-size: 13px;
+            line-height: 1.5;
+            color: #555;
+        }
+
+        .instructions li:before {
+            content: "•";
+            position: absolute;
+            left: 10px;
+            top: 8px;
+            color: #1e88e5;
+            font-size: 20px;
+        }
+
+        .footer {
+            text-align: center;
+            padding: 15px;
+            font-size: 12px;
+            color: #666;
+            border-top: 1px solid #eee;
+            background: #f9f9f9;
+        }
+
+        /* 提示弹窗 */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            display: none;
+        }
+
+        .modal-content {
+            background: #fff;
+            border-radius: 10px;
+            width: 90%;
+            margin: 40% auto auto;
+            max-width: 400px;
+            padding: 30px;
+            text-align: center;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        .modal-icon {
+            font-size: 50px;
+            color: #f44336;
+            margin-bottom: 20px;
+        }
+
+        .modal-title {
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 15px;
+            color: #333;
+        }
+
+        .modal-text {
+            font-size: 16px;
+            color: #555;
+            line-height: 1.6;
+            margin-bottom: 25px;
+        }
+
+        .modal-btn {
+            display: inline-block;
+            padding: 10px 25px;
+            background: #1e88e5;
+            color: white;
+            border-radius: 6px;
+            text-decoration: none;
+            font-weight: 500;
+            transition: all 0.3s;
+        }
+
+        .modal-btn:hover {
+            background: #1976d2;
+        }
+
+        @media (max-width: 400px) {
+
+            .controls {
+                flex-direction: column;
+            }
+
+            .control-btn {
+                width: 100%;
+                margin-bottom: 10px;
+            }
+        }
+
+        .success-message, .error-message, .info-message {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 15px 25px;
+            border-radius: 6px;
+            color: white;
+            font-weight: 500;
+            z-index: 1000;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+            animation: slideIn 0.3s forwards;
+            max-width: 90%;
+            word-break: break-all;
+        }
+
+        .success-message {
+            background: #4CAF50;
+            border: 1px solid #388E3C;
+        }
+
+        .error-message {
+            background: #f44336;
+            border: 1px solid #d32f2f;
+        }
+
+        .info-message {
+            background: #009688;
+            border: 1px solid #1976D2;
+        }
+
+        @keyframes slideIn {
+            from { top: -50px; opacity: 0; }
+            to { top: 20px; opacity: 1; }
+        }
+
+        .exam-notice-modal {
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+        .exam-notice-title {
+            background: #1e88e5;
+            color: white;
+            font-size: 20px;
+            font-weight: bold;
+            padding: 15px;
+            text-align: center;
+        }
+        .exam-notice-content {
+            padding: 25px 20px;
+            background: white;
+            max-height: 70vh;
+            overflow-y: auto;
+        }
+        .exam-notice-content h3 {
+            color: #d32f2f;
+            font-size: 18px;
+            margin-bottom: 15px;
+            text-align: center;
+        }
+        .exam-notice-list {
+            list-style: none;
+            padding: 0;
+        }
+        .exam-notice-list li {
+            padding: 10px 15px;
+            margin-bottom: 10px;
+            background: #f9f9f9;
+            border-left: 4px solid #1e88e5;
+            border-radius: 0 5px 5px 0;
+            font-size: 15px;
+        }
+        .exam-notice-important {
+            background: #fff8e1 !important;
+            border-left: 4px solid #ff9800 !important;
+            font-weight: 500;
+            color: #d32f2f;
+        }
+        .exam-notice-btn-container {
+            padding: 15px;
+            text-align: center;
+            background: #f5f5f5;
+            border-top: 1px solid #eee;
+        }
+        .exam-notice-btn {
+            background: #1e88e5;
+            color: white;
+            border: none;
+            padding: 12px 35px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.3s;
+            box-shadow: 0 3px 6px rgba(0,0,0,0.1);
+        }
+        .exam-notice-btn:hover {
+            background: #1976d2;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 10px rgba(0,0,0,0.15);
+        }
+        .exam-notice-btn:active {
+            transform: translateY(0);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1>手机监考系统</h1>
+        <div class="status">
+            <span class="status-indicator"></span>
+            <span class="status-text">监考进行中</span>
+        </div>
+    </div>
+    <div class="camera-container">
+        <div class="camera-title">摄像头监控</div>
+        <div class="camera-preview">
+            <video id="video" autoplay playsinline muted></video>
+            <div class="camera-overlay" id="camera-overlay">
+                <i>⚠️</i>
+                <p>摄像头未开启</p>
+                <p>请检查摄像头权限设置</p>
+            </div>
+        </div>
+    </div>
+    <div class="controls">
+        <button class="control-btn" id="detection-btn">
+            <i>📷</i> 检测摄像头
+        </button>
+        <button class="control-btn" id="flip-btn">
+            <i>🔄</i> 切换摄像头
+        </button>
+        <button class="control-btn" id="refresh-btn">
+            <i>🔁</i> 重新检测
+        </button>
+    </div>
+    <div class="instructions">
+        <h3>监考须知</h3>
+        <ul>
+            <li class="exam-notice-important">请将您的手机息屏时间设置永不息屏，自动息屏可能影响监考，后期会影响您的成绩核算</li>
+            <li>请将手机放置在侧后方45度角，确保能看到您的上半身和电脑屏幕</li>
+            <li>考试期间请勿遮挡摄像头或离开监控区域</li>
+            <li>请确保网络畅通，避免监考中断</li>
+            <li>考试期间请勿接打电话或操作手机</li>
+            <li>考试全程请保持摄像头开启，请勿退出本页面</li>
+            <li class="exam-notice-important">若关闭手机摄像头监考，您的成绩核查后作废</li>
+            <li class="exam-notice-important">请勿尝试任何作弊行为，系统将全程监控</li>
+        </ul>
+    </div>
+</div>
+
+<!-- 设备检测提示弹窗 -->
+<div class="modal-overlay" id="device-modal">
+    <div class="modal-content">
+        <div class="modal-icon">⚠️</div>
+        <h2 class="modal-title">访问受限</h2>
+        <p class="modal-text">请使用<span style="color: red;font-weight: bold">手机微信</span>扫描二维码打开此页面</p>
+        <p class="modal-text">当前设备或浏览器不支持监考功能</p>
+        <a href="javascript:void(0)" class="modal-btn" id="close-modal">我知道了</a>
+    </div>
+</div>
+
+<div class="modal-overlay" id="verify-modal">
+    <div class="modal-content">
+        <div class="modal-icon">⚠️</div>
+        <h2 class="modal-title">二维码有误</h2>
+        <p class="modal-text">请使用<span style="color: red;font-weight: bold">手机微信</span>扫描二维码打开此页面</p>
+        <p class="modal-text">请扫描电脑端二维码图片</p>
+        <a href="javascript:void(0)" class="modal-btn">我知道了</a>
+    </div>
+</div>
+
+<script>
+    var uid = getUrlParam('uid');
+    var paper_id = getUrlParam('id');
+    var verify = false;
+    var examEndTime = 0; // 考试结束时间戳
+    var checkTimeInterval = null; // 时间检查定时器
+
+    function getUrlParam(name) {
+        const params = {};
+        window.location.search.replace(/[?&]+([^=&]+)=([^&]*)/gi, (match, key, value) => {params[key] = decodeURIComponent(value);});
+        return params[name];
+    }
+
+    $(document).ready(function() {
+        function verifyInvigilate() {
+            $.ajax({
+                url: '/index/MobileCamera/invigilate',
+                type: 'POST',
+                data: {paper_id:paper_id,uid:uid},
+                dataType:'json',
+                success: function(response) {
+                    if (response.code == 200) {
+                        verify = true;
+                        // 保存考试结束时间,转换为毫秒
+                        // examEndTime = response.data.end_time * 1000;
+                        //  启动时间检查，因为有的比赛时间很长，暂时不需要这么处理
+                        // startTimeCheck();
+                    } else {
+                        showError(response.msg);
+                        $('.container').hide();
+                        verifyModal.show();
+                    }
+                },
+                error: function(xhr) {
+                    showError(xhr.statusText);
+                    $('.container').hide();
+                    verifyModal.show();
+                }
+            });
+        }
+        verifyInvigilate();
+
+        // 启动时间检查
+        function startTimeCheck() {
+            checkTimeInterval = setInterval(function() {
+                const currentTime = Date.now();
+                if (currentTime > examEndTime) {
+                    stopExamAndClose();
+                }
+            }, 30000);
+            const currentTime = Date.now();
+            if (currentTime > examEndTime) {
+                stopExamAndClose();
+            }
+        }
+
+        // 停止考试并关闭页面
+        function stopExamAndClose() {
+            if (checkTimeInterval) {
+                clearInterval(checkTimeInterval);
+                checkTimeInterval = null;
+            }
+            stopCamera();
+            showInfo('考试已结束，正在关闭监考页面...', 3000);
+            setTimeout(function() {
+                // 在微信中关闭页面的方法
+                if (typeof WeixinJSBridge !== 'undefined') {
+                    WeixinJSBridge.invoke('closeWindow', {}, function(res) {
+                        window.close();
+                    });
+                } else {
+                    try {
+                        window.close();
+                    } catch (e) {
+                        showError('考试已结束，请手动关闭页面');
+                        $('.control-btn').prop('disabled', true).css('opacity', '0.5');
+                    }
+                }
+            }, 3000);
+        }
+
+        const video = document.getElementById('video');
+        const cameraOverlay = document.getElementById('camera-overlay');
+        const flipBtn = $('#flip-btn');
+        const detectionBtn = $('#detection-btn');
+        const refreshBtn = $('#refresh-btn');
+        const deviceModal = $('#device-modal');
+        const verifyModal = $('#verify-modal');
+        let mediaStream = null;
+        let isFrontCamera = true;
+        let snapshotInterval = null;
+        let snapshotDelayTimer = null; // 首次延迟截图定时器
+        let isCameraActive = false;
+        let initToken = 0;             // initCamera 代际号，防止并发覆盖
+        let btnBusy = false;           // 按钮防抖标志
+
+        const deviceInfo = getDeviceInfo();
+        if (!deviceInfo.isMobileWechat){
+            $('.container').hide();
+            deviceModal.show();
+            return;
+        }
+
+        setTimeout(function (){
+            if (verify){
+                showExamNotice();
+            }
+        }, 500);
+
+        function getDeviceInfo() {
+            const ua = navigator.userAgent || navigator.vendor || window.opera;
+            const result = {
+                isMobile: false,
+                isWechat: false,
+                isHarmonyOS: false,
+                isMobileWechat: false,
+                platform: '未知'
+            };
+            result.isHarmonyOS = /harmonyos|hmos/i.test(ua);
+            const mobileKeywords = [
+                'iPhone', 'iPad', 'iPod', 'Android', 'BlackBerry',
+                'Windows Phone', 'Mobile', 'Opera Mobi', 'IEMobile',
+                'Kindle', 'Silk', 'PlayBook', 'Mobi', 'Tablet', 'Phone',
+                'HUAWEI', 'XiaoMi', 'Redmi', 'OPPO', 'Vivo', 'Realme',
+                'Samsung', 'OnePlus', 'Lenovo', 'ZTE', 'Meizu'
+            ];
+            const mobilePatterns = [
+                /Mobile/i,
+                /Android/i,
+                /iPhone|iPad|iPod/i,
+                /BlackBerry/i,
+                /Windows Phone/i,
+                /webOS/i,
+                /Opera Mini/i,
+                /IEMobile/i,
+                /Kindle|Silk/i,
+                /HMSCore/i,
+                /Huawei/i,
+                /HarmonyOS/i
+            ];
+            for (const keyword of mobileKeywords) {
+                if (ua.includes(keyword)) {
+                    result.isMobile = true;
+                    break;
+                }
+            }
+            if (!result.isMobile) {
+                for (const pattern of mobilePatterns) {
+                    if (pattern.test(ua)) {
+                        result.isMobile = true;
+                        break;
+                    }
+                }
+            }
+            result.isWechat = /MicroMessenger/i.test(ua);
+            if (!result.isMobile) {
+                result.isMobile = ('ontouchstart' in window || navigator.maxTouchPoints > 0 || navigator.msMaxTouchPoints > 0) && (window.innerWidth <= 768 || window.orientation !== undefined);
+            }
+            // 平台识别
+            if (result.isHarmonyOS) {
+                result.platform = '鸿蒙系统';
+            } else if (/iPhone|iPad|iPod/.test(ua)) {
+                result.platform = 'iOS';
+            } else if (/Android/.test(ua)) {
+                result.platform = 'Android';
+            } else if (/Windows/.test(ua)) {
+                result.platform = 'Windows';
+            } else if (/Mac OS/.test(ua)) {
+                result.platform = 'MacOS';
+            }
+            result.isMobileWechat = result.isMobile && result.isWechat;
+            return result;
+        }
+
+        function showExamNotice(){
+            layui.use('layer', function(){
+                var layer = layui.layer;
+
+                layer.open({
+                    type: 1,
+                    title: false,
+                    closeBtn: 0,
+                    shadeClose: false,
+                    area: ['90%', 'auto'],
+                    className: 'exam-notice-modal',
+                    content: '<div class="exam-notice-title">监考须知</div>' +
+                        '<div class="exam-notice-content">' +
+                        '   <h3>请仔细阅读以下监考规则</h3>' +
+                        '   <ul class="exam-notice-list">' +
+                        '       <li class="exam-notice-important">请将您的手机息屏时间设置永不息屏，以免自动息屏影响监考，后期会影响您的成绩核算</li>' +
+                        '       <li>请将手机放置在侧后方45度角，确保能看到您的上半身和电脑屏幕</li>' +
+                        '       <li>考试期间请勿遮挡摄像头或离开监控区域</li>' +
+                        '       <li>请确保网络畅通，避免监考中断</li>' +
+                        '       <li>考试期间请勿接打电话或操作手机</li>' +
+                        '       <li>考试全程请保持摄像头开启，请勿退出本页面</li>' +
+                        '       <li class="exam-notice-important">若关闭手机摄像头监考，您的成绩核查后作废</li>' +
+                        '       <li class="exam-notice-important">请勿尝试任何作弊行为，系统将全程监控</li>' +
+                        '   </ul>' +
+                        '</div>' +
+                        '<div class="exam-notice-btn-container">' +
+                        '   <button class="exam-notice-btn" id="confirm-notice">我已阅读并同意</button>' +
+                        '</div>',
+                    success: function(layero, index) {
+                        $('#confirm-notice').on('click', function() {
+                            layer.close(index);
+                            initCamera();
+                            showInfo('正在检测您的摄像头可用性，检测通过后电脑端可点击下一步！',5000);
+                        });
+                    }
+                });
+            });
+        }
+
+        async function initCamera(){
+            const myToken = ++initToken; // 本次调用的代际号
+            try {
+                stopCamera();
+                // 收紧约束为 720p 理想值，避免高分辨率下渲染管线不稳定导致黑屏/残缺
+                const constraints = {
+                    video: {
+                        facingMode: isFrontCamera ? "user" : "environment",
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 },
+                        frameRate: { ideal: 30 }
+                    },
+                    audio: false
+                };
+
+                let permissionState = 'prompt';
+                if (navigator.permissions) {
+                    try {
+                        const permission = await navigator.permissions.query({ name: 'camera' });
+                        permissionState = permission.state;
+                    } catch (permissionErr) {
+                        showError('权限查询失败: ' + (permissionErr && permissionErr.message ? permissionErr.message : permissionErr));
+                    }
+                }
+
+                if (myToken !== initToken) return; // 已被新一次调用覆盖
+
+                if (permissionState === 'denied') {
+                    showError('摄像头权限已被永久拒绝，请在系统设置中启用');
+                    cameraOverlay.style.display = 'flex';
+                    return;
+                }
+
+                const stream = await navigator.mediaDevices.getUserMedia(constraints);
+
+                // 期间又点了一次 → 本次结果作废并自行释放
+                if (myToken !== initToken) {
+                    stream.getTracks().forEach(function(t){ t.stop(); });
+                    return;
+                }
+
+                mediaStream = stream;
+                video.srcObject = stream;
+
+                // ===== 等待视频就绪：兼容鸿蒙 WebView（事件可能不触发） =====
+                await new Promise(function (resolve, reject) {
+                    var done = false;
+                    var poll = null;
+                    var timeout = null;
+
+                    function cleanup() {
+                        if (poll) { clearInterval(poll); poll = null; }
+                        if (timeout) { clearTimeout(timeout); timeout = null; }
+                        video.removeEventListener('loadeddata', finish);
+                        video.removeEventListener('canplay', finish);
+                        video.removeEventListener('playing', finish);
+                    }
+
+                    function finish() {
+                        if (done) return;
+                        done = true;
+                        cleanup();
+                        resolve();
+                    }
+
+                    // 事件监听作为快速通道
+                    video.addEventListener('loadeddata', finish);
+                    video.addEventListener('canplay', finish);
+                    video.addEventListener('playing', finish);
+
+                    // 轮询 readyState 作为兜底：>= 2 表示首帧数据已就绪
+                    poll = setInterval(function () {
+                        if (video.readyState >= 2) {
+                            finish();
+                        }
+                    }, 200);
+
+                    // 超时兜底：到时间后检查一次 readyState，足够就放行，不再直接判失败
+                    timeout = setTimeout(function () {
+                        if (video.readyState >= 2) {
+                            finish(); // 事件没来但数据其实好了 → 视为成功
+                        } else {
+                            if (done) return;
+                            done = true;
+                            cleanup();
+                            var e = new Error('视频加载超时');
+                            e.name = 'VideoLoadTimeout';
+                            reject(e);
+                        }
+                    }, 10000);
+
+                    // 如果进入时就已经满足条件，立即完成
+                    if (video.readyState >= 2) {
+                        finish();
+                    }
+                });
+                // ===== 等待视频就绪结束 =====
+
+                if (myToken !== initToken) { // 等待视频期间被覆盖
+                    if (mediaStream) {
+                        mediaStream.getTracks().forEach(function(t){ t.stop(); });
+                        mediaStream = null;
+                    }
+                    return;
+                }
+
+                video.width = video.videoWidth;
+                video.height = video.videoHeight;
+
+                const playVideo = async () => {
+                    try {
+                        await video.play();
+                    } catch (playErr) {
+                        showError('视频播放失败: ' + (playErr && playErr.message ? playErr.message : playErr));
+                        video.muted = true;
+                        await video.play();
+                    }
+                };
+                if (document.visibilityState === 'visible'){
+                    await playVideo();
+                } else {
+                    const visibilityHandler = () => {
+                        if (document.visibilityState === 'visible') {
+                            document.removeEventListener('visibilitychange', visibilityHandler);
+                            playVideo();
+                        }
+                    };
+                    document.addEventListener('visibilitychange', visibilityHandler);
+                }
+                cameraOverlay.style.display = 'none';
+                startAutoSnapshot();
+            } catch (err) {
+                if (myToken !== initToken) return; // 旧流程的错误不再提示
+
+                cameraOverlay.style.display = 'flex';
+
+                let errorMsg = "无法访问摄像头: ";
+                switch(err && err.name) {
+                    case 'NotAllowedError':
+                        errorMsg += "请允许摄像头权限";
+                        break;
+                    case 'NotFoundError':
+                        errorMsg += "未找到可用摄像头";
+                        break;
+                    case 'OverconstrainedError':
+                        errorMsg += "不支持的摄像头配置";
+                        if (/iPhone/.test(navigator.userAgent)) {
+                            errorMsg += "，请尝试切换摄像头";
+                        }
+                        break;
+                    case 'NotReadableError':
+                        errorMsg += "摄像头被占用或无法访问";
+                        break;
+                    default:
+                        errorMsg += (err && err.message ? err.message : '未知错误');
+                }
+
+                if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+                    errorMsg += " (苹果设备请尝试：1.重启Safari 2.检查系统设置>隐私>相机权限 3.确保没有其他应用占用摄像头)";
+                }
+                showError(errorMsg);
+                if (/iPhone 12/.test(navigator.userAgent) && err && err.name === 'NotReadableError'){
+                    setTimeout(() => {
+                        setTimeout(initCamera, 1000);
+                    }, 3000);
+                }
+            }
+        }
+
+        function stopCamera() {
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => {
+                    track.stop();
+                    track.enabled = false;
+                });
+                mediaStream = null;
+            }
+            if (snapshotInterval) {
+                clearInterval(snapshotInterval);
+                snapshotInterval = null;
+            }
+            if (snapshotDelayTimer) { // 清除首次延迟截图定时器
+                clearTimeout(snapshotDelayTimer);
+                snapshotDelayTimer = null;
+            }
+            video.srcObject = null;
+            video.removeAttribute('src');
+        }
+
+        // 开始自动截图 (每1分半一次)
+        function startAutoSnapshot(){
+            if (snapshotInterval) clearInterval(snapshotInterval);
+            if (snapshotDelayTimer) clearTimeout(snapshotDelayTimer);
+
+            snapshotInterval = setInterval(takeSnapshot, 90000);
+
+            // 保存 timer id，以便 stopCamera 时能取消
+            snapshotDelayTimer = setTimeout(function(){
+                snapshotDelayTimer = null;
+                takeSnapshot();
+            }, 5000);
+        }
+
+        // 截图并上传：全程静默，不向学生展示任何截图提示
+        function takeSnapshot(){
+            if (!mediaStream){
+                // 切换/重启摄像头的瞬时状态，静默跳过
+                return;
+            }
+            if (!verify){
+                return;
+            }
+
+            if (video.videoWidth === 0 || video.videoHeight === 0) {
+                // 静默跳过，仅在控制台留痕，学生无感知
+                console.warn('takeSnapshot: 视频未准备好，跳过截图');
+                if (/iPhone 12/.test(navigator.userAgent)) {
+                    // 尝试恢复摄像头，但不弹提示
+                    setTimeout(() => {
+                        initCamera();
+                    }, 2000);
+                }
+                return;
+            }
+
+            // 优先用 requestVideoFrameCallback 等待一帧真正渲染完成，降低黑帧/残缺帧概率
+            if (typeof video.requestVideoFrameCallback === 'function') {
+                try {
+                    video.requestVideoFrameCallback(function () {
+                        doCanvasSnapshot();
+                    });
+                    return;
+                } catch (e) {
+                    // 如果该 API 出现异常，降级到延迟绘制
+                }
+            }
+            // 降级：短暂延迟，给渲染管线一点时间
+            setTimeout(doCanvasSnapshot, 100);
+        }
+
+        // 实际的 canvas 绘制与上传
+        function doCanvasSnapshot(){
+            if (!mediaStream || !verify) return;
+            if (video.videoWidth === 0 || video.videoHeight === 0) return;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const ctx = canvas.getContext('2d');
+
+            const needsMirror = isFrontCamera && !/iPhone 12/.test(navigator.userAgent);
+
+            if (needsMirror) {
+                ctx.translate(canvas.width, 0);
+                ctx.scale(-1, 1);
+            }
+
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            // 尝试 toBlob，失败或返回空则用 toDataURL 兜底（兼容 X5 内核）
+            try {
+                canvas.toBlob(function(blob) {
+                    if (blob && blob.size > 0 && blob.size < 512 * 1024) {
+                        finalizeUpload(blob);
+                    } else {
+                        // 压缩后再试，若仍失败则走 toDataURL
+                        canvas.toBlob(function(secondBlob) {
+                            if (secondBlob && secondBlob.size > 0 && secondBlob.size < 512 * 1024) {
+                                finalizeUpload(secondBlob);
+                            } else {
+                                fallbackToDataURL(canvas);
+                            }
+                        }, 'image/jpeg', 0.60);
+                    }
+                }, 'image/jpeg', 0.60);
+            } catch (e) {
+                fallbackToDataURL(canvas);
+            }
+        }
+
+        // toBlob 失败时的兜底：toDataURL → Blob
+        function fallbackToDataURL(canvas){
+            try {
+                var dataURL = canvas.toDataURL('image/jpeg', 0.60);
+                if (!dataURL || dataURL.indexOf('data:image') !== 0) return;
+                var blob = dataURLToBlob(dataURL);
+                if (blob) {
+                    finalizeUpload(blob);
+                }
+            } catch (e) {
+                // 兜底也失败，静默
+            }
+        }
+
+        function dataURLToBlob(dataURL){
+            try {
+                var parts = dataURL.split(',');
+                var mimeMatch = parts[0].match(/:(.*?);/);
+                var mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+                var bstr = atob(parts[1]);
+                var n = bstr.length;
+                var u8arr = new Uint8Array(n);
+                while (n--) {
+                    u8arr[n] = bstr.charCodeAt(n);
+                }
+                return new Blob([u8arr], { type: mime });
+            } catch (e) {
+                return null;
+            }
+        }
+
+        // 上传截图：全程静默，不弹成功/失败提示
+        function finalizeUpload(blob) {
+            if (!blob) return;
+
+            const now = new Date();
+            const hours = now.getHours().toString().padStart(2, '0');
+            const minutes = now.getMinutes().toString().padStart(2, '0');
+            const seconds = now.getSeconds().toString().padStart(2, '0');
+            const timestamp = `${hours}${minutes}${seconds}`;
+            const file = new File([blob], paper_id+`_`+uid+`_snapshot_${timestamp}.jpg`, {
+                type: 'image/jpeg',
+                lastModified: Date.now()
+            });
+            const formData = new FormData();
+            formData.append('image', file);
+            formData.append('paper_id', paper_id); // 考试ID
+            formData.append('uid', uid); // 用户ID
+            $.ajax({
+                url: '/index/File/uploadScreenshotMobile',
+                type: 'POST',
+                data: formData,
+                processData: false,
+                contentType: false,
+                success: function(response) {
+                    if (response.code == 200) {
+                        // 静默成功，不提示
+                    } else {
+                        // 静默失败，仅控制台留痕
+                        console.warn('截图上传失败:', response.msg);
+                    }
+                },
+                error: function(xhr) {
+                    // 静默失败，仅控制台留痕
+                    console.warn('截图上传出错:', xhr && xhr.statusText);
+                }
+            });
+        }
+
+        // 按钮防抖入口
+        function safeInitCamera(){
+            if (btnBusy) {
+                showInfo('正在切换中，请稍候...', 1500);
+                return;
+            }
+            btnBusy = true;
+            initCamera().finally(function(){
+                btnBusy = false;
+            });
+        }
+
+        detectionBtn.click(function (){
+            showInfo('正在检测摄像头...');
+            setTimeout(function(){ safeInitCamera(); }, 800);
+        });
+
+        flipBtn.click(function() {
+            isFrontCamera = !isFrontCamera;
+            showInfo('正在切换摄像头...');
+            setTimeout(function(){ safeInitCamera(); }, 800);
+        });
+
+        refreshBtn.click(function() {
+            showInfo('重新检测摄像头...');
+            setTimeout(function(){ safeInitCamera(); }, 800);
+        });
+
+        $('.control-btn').click(function() {
+            isCameraActive = true;
+            if (/iPhone 12/.test(navigator.userAgent)) {
+                setTimeout(initCamera, 100);
+            }
+        });
+
+        function showSuccess(message) {
+            const $msg = $('<div class="success-message"></div>').text(message);
+            $('body').append($msg);
+            setTimeout(function() {
+                $msg.fadeOut(500, function() {
+                    $(this).remove();
+                });
+            }, 3000);
+        }
+
+        function showError(message) {
+            const $msg = $('<div class="error-message"></div>').text(message);
+            $('body').append($msg);
+            setTimeout(function() {
+                $msg.fadeOut(500, function() {
+                    $(this).remove();
+                });
+            }, 3000);
+        }
+
+        function showInfo(message,time = 2000) {
+            const $msg = $('<div class="info-message"></div>').text(message);
+            $('body').append($msg);
+            setTimeout(function() {
+                $msg.fadeOut(500, function() {
+                    $(this).remove();
+                });
+            }, time);
+        }
+
+        $(window).on('beforeunload', function() {
+            stopCamera();
+        });
+
+        document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'hidden') {
+                // 页面被隐藏时停止摄像头，这里应该通知pc端不可答题，但是太麻烦了，暂时不需要这么处理
+                // stopCamera();
+            } else if (document.visibilityState === 'visible' && isCameraActive) {
+                const delay = /iPhone 12/.test(navigator.userAgent) ? 1500 : 300;
+                setTimeout(initCamera, delay);
+            }
+        });
+
+        if (/iPhone 12/.test(navigator.userAgent)){
+            const overlay = document.createElement('div');
+            overlay.style = `
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                background: rgba(0,0,0,0.01);
+                z-index: 9999;
+                cursor: pointer;
+            `;
+            overlay.onclick = function() {
+                document.body.removeChild(overlay);
+                isCameraActive = true;
+                initCamera();
+            };
+            document.body.appendChild(overlay);
+            showInfo('请点击屏幕任意位置激活摄像头', 5000);
+        }
+    });
+</script>
+</body>
+</html>

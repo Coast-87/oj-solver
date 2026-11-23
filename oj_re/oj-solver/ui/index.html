@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>oj-solver</title>
+<style>
+  :root{
+    --canvasA:#FFF8F2; --canvasB:#F2F0FF;
+    --card:#FFFFFF; --cardSoft:#FBF8FF;
+    --edge:#EDE5FB; --edgeStrong:#DDD2F5;
+    --ink:#3A3355; --inkSoft:#6A6386; --inkFaint:#9A93B4;
+    --primary:#8B7BF7; --primaryDeep:#6E5AE6;
+    --mint:#74DDB4; --peach:#FFB59B; --butter:#FFD37A; --sky:#8FD3FF;
+    --high:#1FA971; --medium:#D9861B; --low:#D94C5C;
+    --shadow:0 10px 30px -12px rgba(139,123,247,.35);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;height:100vh;overflow:hidden;
+    font-family:"PingFang SC","Microsoft YaHei",-apple-system,"Segoe UI",sans-serif;
+    color:var(--ink);
+    background:
+      radial-gradient(680px 420px at 8% -8%, #FFE6D6 0%, transparent 62%),
+      radial-gradient(720px 460px at 96% 6%, #DCEBFF 0%, transparent 60%),
+      radial-gradient(760px 480px at 50% 108%, #DFF7EC 0%, transparent 62%),
+      linear-gradient(140deg, var(--canvasA), var(--canvasB));
+    display:grid;grid-template-rows:auto 1fr;gap:14px;padding:16px;
+  }
+  .clay{background:var(--card);border:2px solid var(--edge);border-radius:26px;box-shadow:var(--shadow)}
+  header{display:flex;align-items:center;gap:14px;padding:12px 18px;flex-wrap:wrap}
+  .brand{font-size:19px;font-weight:700;letter-spacing:.4px}
+  .brand small{font-size:11px;font-weight:500;color:var(--inkFaint);margin-left:8px;letter-spacing:0}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--inkFaint);box-shadow:0 0 0 3px #fff}
+  .dot.running{background:var(--high);animation:breath 1.8s infinite}
+  .dot.waiting{background:var(--medium)}
+  .dot.error{background:var(--low)}
+  @keyframes breath{0%,100%{box-shadow:0 0 0 3px #fff,0 0 0 0 rgba(31,169,113,.45)}50%{box-shadow:0 0 0 3px #fff,0 0 0 8px rgba(31,169,113,0)}}
+  .stat{font-variant-numeric:tabular-nums;font-size:12px;color:var(--inkSoft)}
+  .stat b{font-size:16px;color:var(--ink);margin-right:3px}
+  .spacer{flex:1}
+  button{
+    font:inherit;font-size:13px;font-weight:600;color:var(--ink);
+    background:var(--cardSoft);border:2px solid var(--edgeStrong);border-radius:999px;
+    padding:8px 15px;cursor:pointer;transition:transform .16s cubic-bezier(.24,.78,.4,1),box-shadow .16s;
+  }
+  button:hover{transform:translateY(-1px);box-shadow:0 6px 14px -8px rgba(58,51,85,.5)}
+  button:active{transform:scale(.96)}
+  button.primary{background:linear-gradient(180deg,#9A8CFA,var(--primaryDeep));color:#fff;border-color:var(--primaryDeep);box-shadow:0 8px 18px -8px rgba(110,90,230,.75)}
+  button.ghost{background:transparent}
+  button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+  main{display:grid;grid-template-columns:300px 1fr;grid-template-rows:1fr auto;gap:14px;min-height:0}
+  #grid{grid-row:1/2;display:flex;flex-direction:column;padding:14px;min-height:0}
+  .sec{font-size:11.5px;font-weight:700;color:var(--inkFaint);letter-spacing:.6px;text-transform:uppercase;margin:0 0 10px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:8px;overflow:auto;padding:4px 6px 4px 4px;align-content:start}
+  .q{position:relative;height:38px;border-radius:12px;border:2px solid var(--edgeStrong);background:var(--cardSoft);
+     font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;display:grid;place-items:center;
+     transition:transform .16s cubic-bezier(.24,.78,.4,1),box-shadow .16s}
+  .q:hover{transform:scale(1.08);z-index:2}
+  .q.high{background:#E6F8F0;border-color:#B6E9D4;color:#146B48}
+  .q.medium{background:#FFF3DE;border-color:#F5D9A8;color:#8A5710}
+  .q.low{background:#FFEAEC;border-color:#F6C7CD;color:#93202C}
+  .q.active{box-shadow:0 0 0 3px var(--primary)}
+  #detail{grid-row:1/2;display:flex;flex-direction:column;padding:20px;min-height:0;overflow:auto}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+  .chip{font-size:11.5px;font-weight:600;padding:4px 10px;border-radius:999px;background:#F1ECFF;border:1px solid #DCD2FF;color:var(--ink)}
+  .chip.mint{background:#E4FAF1;border-color:#B9ECDA}
+  .chip.peach{background:#FFEDE6;border-color:#FFD2C1}
+  .chip.sky{background:#E8F5FF;border-color:#C3E5FF}
+  .qno{font-size:13px;font-weight:700;padding:4px 12px;border-radius:999px;background:linear-gradient(180deg,#F3EEFF,#E7DEFF);border:1px solid var(--edgeStrong)}
+  .stem{font-size:15px;line-height:1.62;white-space:pre-wrap;word-break:break-word;margin:0 0 16px}
+  .opts{display:flex;flex-direction:column;gap:9px;margin-bottom:18px}
+  .opt{display:flex;gap:11px;align-items:flex-start;padding:11px 14px;border-radius:16px;border:2px solid var(--edge);background:var(--cardSoft);transition:all .18s}
+  .opt .k{flex:0 0 26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12.5px;font-weight:700;background:#fff;border:2px solid var(--edgeStrong);color:var(--inkSoft)}
+  .opt .t{font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word;padding-top:2px}
+  .opt.pick{border-color:var(--primary);background:linear-gradient(180deg,#F7F3FF,#EFE8FF);box-shadow:0 0 0 4px rgba(139,123,247,.14)}
+  .opt.pick .k{background:var(--primaryDeep);border-color:var(--primaryDeep);color:#fff}
+  .answer{display:flex;align-items:center;gap:16px;padding:16px 20px;border-radius:20px;background:linear-gradient(180deg,#F6F2FF,#EDE6FF);border:2px solid var(--edgeStrong);margin-bottom:14px}
+  .answer .big{font-size:40px;font-weight:800;letter-spacing:3px;color:var(--primaryDeep);font-variant-numeric:tabular-nums;line-height:1}
+  .answer .meta{font-size:12.5px;color:var(--inkSoft);line-height:1.7}
+  .prog{background:var(--cardSoft);border:2px solid var(--edge);border-radius:16px;padding:12px 14px;margin-bottom:12px;font-size:12.5px;line-height:1.7;white-space:pre-wrap;color:var(--inkSoft);max-height:230px;overflow:auto}
+  .prog b{color:var(--ink);font-size:12px;display:block;margin-bottom:4px}
+  #logs{grid-column:1/3;grid-row:2/3;height:170px;display:flex;flex-direction:column;padding:12px 16px;min-height:0}
+  #logList{flex:1;overflow:auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;line-height:1.75}
+  .l{display:flex;gap:9px;white-space:pre-wrap;word-break:break-word}
+  .l time{color:var(--inkFaint);flex:0 0 auto}
+  .l.ok{color:#146B48}
+  .l.warn{color:#8A5710}
+  .l.error{color:#93202C}
+  .l.info{color:var(--inkSoft)}
+  .empty{color:var(--inkFaint);font-size:13px;padding:26px 4px;text-align:center;line-height:1.8}
+  .kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;background:#fff;border:1px solid var(--edgeStrong);border-radius:6px;padding:1px 5px}
+  @media (max-width:820px){
+    body{overflow:auto;height:auto}
+    main{grid-template-columns:1fr;grid-template-rows:auto auto auto}
+    #grid{grid-row:1}
+    #detail{grid-row:2}
+    #logs{grid-column:1;grid-row:3;height:200px}
+  }
+  /* 设置弹层 */
+  .mask{position:fixed;inset:0;background:rgba(58,51,85,.28);backdrop-filter:blur(3px);display:none;place-items:center;z-index:50}
+  .mask.on{display:grid}
+  .sheet{width:min(520px,92vw);max-height:86vh;overflow:auto;padding:22px 24px}
+  .sheet h3{margin:0 0 4px;font-size:16px}
+  .sheet p.hint{margin:0 0 16px;font-size:12px;color:var(--inkFaint);line-height:1.6}
+  .fld{margin-bottom:13px}
+  .fld label{display:block;font-size:11.5px;font-weight:700;color:var(--inkFaint);margin-bottom:5px;letter-spacing:.3px}
+  .fld input{width:100%;font:inherit;font-size:13px;padding:9px 12px;border-radius:12px;border:2px solid var(--edge);background:var(--cardSoft);color:var(--ink);outline:none}
+  .fld input:focus{border-color:var(--primary)}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .sheetfoot{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+  .state-pill{font-size:11px;padding:2px 8px;border-radius:999px;background:#EEF7F2;color:#146B48;border:1px solid #C9E9D8;margin-left:6px}
+</style>
+</head>
+<body>
+<header class="clay">
+  <span class="brand">oj-solver<small id="osName"></small></span>
+  <span class="dot" id="dot"></span>
+  <span class="stat" id="stateText">未连接</span>
+  <span class="stat"><b id="cnt">0</b>题</span>
+  <span class="stat"><b id="sum">0</b>分</span>
+  <span class="spacer"></span>
+  <button id="btnLaunch" class="ghost">起 Chrome</button>
+  <button id="btnPull" class="primary">拉全卷</button>
+  <button id="btnMirror" class="ghost">镜像</button>
+  <button id="btnWatch" class="ghost">跟随</button>
+  <button id="btnAsk" class="ghost">模型作答</button>
+  <button id="btnPush" class="ghost">推送</button>
+  <button id="btnExport" class="ghost">导出</button>
+  <button id="btnCfg" class="ghost">设置</button>
+</header>
+
+<main>
+  <section id="grid" class="clay">
+    <p class="sec">题卡</p>
+    <div class="cards" id="cards"><div class="empty">还没有题目<br>点「起 Chrome」→ 登录并进答题页 → 点「拉全卷」</div></div>
+  </section>
+
+  <section id="detail" class="clay">
+    <div class="empty" id="detailEmpty">当前题会显示在这里。<br>开启「跟随」后，翻到哪题就对齐哪题。</div>
+    <div id="detailBody" hidden>
+      <div class="badges">
+        <span class="qno" id="dNo">第 1 题</span>
+        <span class="chip" id="dType">单选题</span>
+        <span class="chip sky" id="dScore">5 分</span>
+        <span class="chip mint" id="dConf" hidden>置信 高</span>
+      </div>
+      <p class="stem" id="dStem"></p>
+      <div class="opts" id="dOpts"></div>
+      <div class="answer" id="dAnswer" hidden>
+        <span class="big" id="dKeys">A</span>
+        <span class="meta" id="dMeta"></span>
+      </div>
+      <div class="prog" id="dProg" hidden></div>
+    </div>
+  </section>
+
+  <section id="logs" class="clay">
+    <p class="sec">日志</p>
+    <div id="logList"></div>
+  </section>
+</main>
+
+<div class="mask" id="cfgMask">
+  <div class="sheet clay">
+    <h3>推送与模型设置</h3>
+    <p class="hint">填一个渠道就能用，留空的渠道不发送。保存后立刻生效，同时写入 config.json。</p>
+
+    <div class="fld">
+      <label>Bark 设备 Key <span id="barkState" class="state-pill" hidden>已配置</span></label>
+      <input id="cfgBarkKey" placeholder="从 Bark App 里复制，留空则保留原值">
+    </div>
+    <div class="fld">
+      <label>Bark 服务器</label>
+      <input id="cfgBarkServer" placeholder="https://api.day.app">
+    </div>
+    <div class="fld">
+      <label>企业微信群机器人 Webhook <span id="wecomState" class="state-pill" hidden>已配置</span></label>
+      <input id="cfgWecom" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...">
+    </div>
+    <div class="fld">
+      <label>飞书群机器人 Webhook <span id="feishuState" class="state-pill" hidden>已配置</span></label>
+      <input id="cfgFeishu" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
+    </div>
+    <div class="fld">
+      <label>自定义 Webhook（POST {title, body}）</label>
+      <input id="cfgWebhook" placeholder="https://your-endpoint/push">
+    </div>
+    <div class="fld">
+      <label>自建 relay 地址 <span id="relayState" class="state-pill" hidden>已配置</span></label>
+      <input id="cfgRelayUrl" placeholder="http://服务器IP:7870/api/push">
+    </div>
+    <div class="fld">
+      <label>relay 令牌</label>
+      <input id="cfgRelayTok" type="password" placeholder="留空则保留原值">
+    </div>
+    <div class="row2">
+      <div class="fld">
+        <label>推送分组</label>
+        <input id="cfgGroup" placeholder="OJ">
+      </div>
+      <div class="fld">
+        <label>模型</label>
+        <input id="cfgModel" placeholder="gpt-4o-mini">
+      </div>
+    </div>
+    <div class="row2">
+      <div class="fld">
+        <label>模型 baseUrl</label>
+        <input id="cfgBase" placeholder="https://api.openai.com/v1">
+      </div>
+      <div class="fld">
+        <label>模型 apiKey</label>
+        <input id="cfgKey" type="password" placeholder="留空则保留原值">
+      </div>
+    </div>
+
+    <div class="sheetfoot">
+      <button id="cfgTest" class="ghost">发测试推送</button>
+      <button id="cfgCancel" class="ghost">取消</button>
+      <button id="cfgSave" class="primary">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+let paper = { questions: [], count: 0, totalScore: 0, meta: {} };
+let advice = null;
+
+function setState(s) {
+  $('stateText').textContent = { idle: '待命', waiting: '等待页面', running: '运行中', error: '出错', stopped: '已停止' }[s] || s;
+  $('dot').className = 'dot ' + (s || '');
+}
+
+function renderCards() {
+  const box = $('cards');
+  $('cnt').textContent = paper.count || 0;
+  $('sum').textContent = paper.totalScore || 0;
+  if (!paper.questions || !paper.questions.length) {
+    box.innerHTML = '<div class="empty">还没有题目<br>点「起 Chrome」→ 登录并进答题页 → 点「拉全卷」</div>';
+    return;
+  }
+  box.innerHTML = paper.questions.map((q) => {
+    const conf = (q.confidence || '').toLowerCase();
+    const cls = conf === 'high' || conf === '高' ? 'high' : conf === 'medium' || conf === '中' ? 'medium' : conf === 'low' || conf === '低' ? 'low' : '';
+    const active = advice && advice.no === q.no ? ' active' : '';
+    return `<div class="q ${cls}${active}" data-no="${q.no}" title="${esc(q.typeName)}">${q.no}</div>`;
+  }).join('');
+  box.querySelectorAll('.q').forEach((el) => el.onclick = () => showDetail(Number(el.dataset.no)));
+}
+
+function showDetail(no) {
+  const q = (paper.questions || []).find((x) => x.no === no);
+  if (!q) return;
+  $('detailEmpty').hidden = true;
+  $('detailBody').hidden = false;
+  $('dNo').textContent = `第 ${q.no} 题`;
+  $('dType').textContent = q.typeName || '';
+  $('dScore').textContent = (q.score || 0) + ' 分';
+  $('dStem').textContent = q.stem || '';
+  const picks = advice && advice.no === no ? (advice.keys || []) : [];
+  $('dOpts').innerHTML = (q.options || []).map((o) =>
+    `<div class="opt ${picks.includes(o.key) ? 'pick' : ''}"><span class="k">${esc(o.key)}</span><span class="t">${esc(o.text)}</span></div>`
+  ).join('') || '<div class="empty">本题无选项（填空/编程/图片题）</div>';
+  if (picks.length) {
+    $('dAnswer').hidden = false;
+    $('dKeys').textContent = picks.join('');
+    const conf = advice.hit ? `置信 ${advice.confidence || '-'}` : '未对齐，需人工核对';
+    $('dMeta').innerHTML = `${esc(conf)}<br>${esc((advice.typeName || '') + (advice.score ? ' · ' + advice.score + ' 分' : ''))}`;
+  } else {
+    $('dAnswer').hidden = true;
+  }
+  if (q.programming) {
+    const p = q.programming;
+    $('dProg').hidden = false;
+    $('dProg').innerHTML = `<b>编程题 · oj_id ${esc(p.oj_id)} · 时限 ${esc(p.time_limit)} · 内存 ${esc(p.memory_limit)}</b>` +
+      [['输入格式', p.input_format], ['输出格式', p.output_format], ['样例1', p.sample_1], ['样例2', p.sample_2], ['提示', p.prompt]]
+        .filter(([, v]) => v).map(([k, v]) => `${esc(k)}：\n${esc(v)}`).join('\n\n');
+  } else {
+    $('dProg').hidden = true;
+  }
+}
+
+function renderAdvice(a) {
+  advice = a;
+  if (!a) return;
+  paper.questions = paper.questions || [];
+  renderCards();
+  showDetail(a.no);
+}
+
+function addLog(r) {
+  const box = $('logList');
+  const d = document.createElement('div');
+  d.className = 'l ' + (r.level || 'info');
+  d.innerHTML = `<time>${esc(r.t)}</time><span>${esc(r.msg)}</span>`;
+  box.appendChild(d);
+  while (box.children.length > 400) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+  });
+  return r.json();
+}
+
+const busy = (btn, fn) => async () => {
+  btn.disabled = true;
+  try { await fn(); } catch (e) { addLog({ t: new Date().toTimeString().slice(0, 8), level: 'error', msg: e.message }); }
+  finally { btn.disabled = false; }
+};
+
+$('btnLaunch').onclick = busy($('btnLaunch'), async () => {
+  const r = await api('/api/launch', {});
+  addLog({ t: new Date().toTimeString().slice(0, 8), level: r.ok ? 'ok' : 'error', msg: r.ok ? '已起 Chrome（独立 profile），在里面登录并进入答题页' : r.error });
+});
+
+$('btnPull').onclick = busy($('btnPull'), async () => {
+  setState('running');
+  const r = await api('/api/pull', {});
+  if (!r.ok) addLog({ t: new Date().toTimeString().slice(0, 8), level: 'error', msg: '拉取失败：' + JSON.stringify(r.error).slice(0, 160) });
+  if (r.paper) { paper = r.paper; renderCards(); }
+});
+
+$('btnMirror').onclick = busy($('btnMirror'), async () => {
+  await api('/api/mirror', {});
+  setState('waiting');
+  addLog({ t: new Date().toTimeString().slice(0, 8), level: 'info', msg: '镜像已开：在自己答题过程中翻过的题会被自动收下' });
+});
+
+$('btnWatch').onclick = busy($('btnWatch'), async () => {
+  await api('/api/watch', { on: true, interval: 1200, push: true });
+  addLog({ t: new Date().toTimeString().slice(0, 8), level: 'info', msg: '跟随已开：翻到哪题就对齐哪题' });
+});
+
+$('btnAsk').onclick = busy($('btnAsk'), async () => {
+  const r = await api('/api/ask', {});
+  addLog({ t: new Date().toTimeString().slice(0, 8), level: r.ok ? 'ok' : 'error', msg: r.ok ? `作答完成 ${r.done}/${r.total}` : r.error });
+  const s = await api('/api/state');
+  paper = s.paper; renderCards();
+});
+
+$('btnExport').onclick = busy($('btnExport'), async () => {
+  const r = await api('/api/export', { formats: ['json', 'md', 'csv', 'docx'] });
+  addLog({ t: new Date().toTimeString().slice(0, 8), level: r.ok ? 'ok' : 'warn', msg: '导出到 ' + r.dir });
+  (r.done || []).forEach((d) => addLog({ t: new Date().toTimeString().slice(0, 8), level: d.ok ? 'ok' : 'warn', msg: '  ' + d.fmt + ' ' + (d.file || d.reason) }));
+});
+
+// ---------- 推送 ----------
+const nowStr = () => new Date().toTimeString().slice(0, 8);
+const say = (level, msg) => addLog({ t: nowStr(), level, msg });
+
+$('btnPush').onclick = busy($('btnPush'), async () => {
+  let title, body;
+  if (advice) {
+    title = advice.title || `第${advice.no}题 → ${(advice.keys || []).join('')}`;
+    body = (advice.lines || []).join('\n');
+  } else if (paper.questions && paper.questions.length) {
+    title = `题库 · ${paper.count} 题`;
+    body = `${(paper.meta && paper.meta.title) || ''}\n题量 ${paper.count} ｜ 合计 ${paper.totalScore} 分`;
+  } else {
+    say('warn', '还没有题目，也没对齐结果，无可推送内容');
+    return;
+  }
+  const r = await api('/api/push', { title, body });
+  if (!r.ok) {
+    const why = (r.results || []).map((x) => `${x.ch}:${x.reason || x.status || '未配置'}`).join(' / ');
+    say('warn', '推送未成功 — ' + (why || '没有任何渠道配置，点「设置」填 Bark 或 webhook'));
+    return;
+  }
+  (r.results || []).forEach((x) => say(x.ok ? 'ok' : 'warn', `推送 ${x.ch}: ${x.ok ? '成功' : (x.reason || x.status)}`));
+});
+
+// ---------- 设置 ----------
+function fillCfg(c) {
+  $('cfgBarkKey').value = '';
+  $('cfgBarkKey').placeholder = c.bark?.hasKey ? `已配置 ${c.bark.key}，留空保留` : '从 Bark App 里复制';
+  $('cfgBarkServer').value = c.bark?.server || 'https://api.day.app';
+  $('cfgWecom').value = '';
+  $('cfgWecom').placeholder = c.wecom ? '已配置，留空保留' : 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...';
+  $('cfgFeishu').value = '';
+  $('cfgFeishu').placeholder = c.feishu ? '已配置，留空保留' : 'https://open.feishu.cn/open-apis/bot/v2/hook/...';
+  $('cfgWebhook').value = '';
+  $('cfgWebhook').placeholder = c.webhook ? '已配置，留空保留' : 'https://your-endpoint/push';
+  $('cfgRelayUrl').value = c.relay?.url || '';
+  $('cfgRelayTok').value = '';
+  $('cfgRelayTok').placeholder = c.relay?.hasToken ? '已配置，留空保留' : 'PUSH_TOKEN';
+  $('relayState').hidden = !c.relay?.hasToken;
+  $('cfgGroup').value = c.group || 'OJ';
+  $('cfgModel').value = c.llm?.model || '';
+  $('cfgBase').value = c.llm?.baseUrl || '';
+  $('cfgKey').value = '';
+  $('cfgKey').placeholder = c.llm?.hasKey ? '已配置，留空保留' : '';
+  $('barkState').hidden = !c.bark?.hasKey;
+  $('wecomState').hidden = !c.wecom;
+  $('feishuState').hidden = !c.feishu;
+}
+
+async function openCfg() {
+  const r = await api('/api/config');
+  fillCfg(r.config || {});
+  $('cfgMask').classList.add('on');
+}
+
+$('btnCfg').onclick = () => openCfg().catch((e) => say('error', e.message));
+$('cfgCancel').onclick = () => $('cfgMask').classList.remove('on');
+$('cfgMask').onclick = (e) => { if (e.target === $('cfgMask')) $('cfgMask').classList.remove('on'); };
+
+function cfgPayload() {
+  const p = {
+    bark: { server: $('cfgBarkServer').value.trim() || 'https://api.day.app', key: $('cfgBarkKey').value.trim() },
+    wecom: $('cfgWecom').value.trim(),
+    feishu: $('cfgFeishu').value.trim(),
+    webhook: $('cfgWebhook').value.trim(),
+    group: $('cfgGroup').value.trim() || 'OJ',
+    relay: { url: $('cfgRelayUrl').value.trim(), token: $('cfgRelayTok').value.trim() },
+  };
+  const llm = { model: $('cfgModel').value.trim(), baseUrl: $('cfgBase').value.trim(), apiKey: $('cfgKey').value.trim() };
+  if (llm.model || llm.baseUrl || llm.apiKey) p.llm = llm;
+  return p;
+}
+
+$('cfgSave').onclick = busy($('cfgSave'), async () => {
+  const r = await api('/api/config', cfgPayload());
+  if (r.ok) { say('ok', '设置已保存'); fillCfg(r.config || {}); $('cfgMask').classList.remove('on'); }
+  else say('error', '保存失败: ' + (r.error || '未知'));
+});
+
+$('cfgTest').onclick = busy($('cfgTest'), async () => {
+  const s = await api('/api/config', cfgPayload());
+  if (!s.ok) { say('error', '配置未保存'); return; }
+  fillCfg(s.config || {});
+  const r = await api('/api/push', { title: 'oj-solver 推送测试', body: `设备就绪\n${new Date().toLocaleString()}` });
+  const list = (r.results || []).map((x) => `${x.ch}:${x.ok ? '成功' : (x.reason || x.status)}`).join(' / ');
+  say(r.ok ? 'ok' : 'warn', list || '没有任何渠道配置');
+});
+
+// SSE
+function connect() {
+  const es = new EventSource('/api/events');
+  es.addEventListener('hello', (e) => {
+    const d = JSON.parse(e.data);
+    $('osName').textContent = d.os;
+    setState(d.state);
+    paper = d.paper; renderCards();
+    (d.logs || []).forEach(addLog);
+    if (d.advice) renderAdvice(d.advice);
+  });
+  es.addEventListener('log', (e) => addLog(JSON.parse(e.data)));
+  es.addEventListener('state', (e) => { setState(JSON.parse(e.data)); });
+  es.addEventListener('paper', (e) => { paper = JSON.parse(e.data); renderCards(); });
+  es.addEventListener('advice', (e) => renderAdvice(JSON.parse(e.data)));
+  es.onerror = () => { es.close(); setTimeout(connect, 2500); };
+}
+// 演示模式：?demo=1 塞假数据，用来验界面，不连后端
+if (new URLSearchParams(location.search).get('demo') === '1') {
+  paper = {
+    meta: { title: 'Mock 试卷 · 演示' }, count: 6, totalScore: 45,
+    questions: [
+      { no: 1, qid: 101, type: 1, typeName: '单选题', score: 5, confidence: '高',
+        stem: '以下哪个 HTTP 状态码表示请求的资源不存在？',
+        options: [{ key: 'A', text: '200 OK' }, { key: 'B', text: '404 Not Found' }, { key: 'C', text: '500 Internal Server Error' }] },
+      { no: 2, qid: 102, type: 2, typeName: '多选题', score: 10, confidence: '中',
+        stem: '以下属于关系型数据库的有？',
+        options: [{ key: 'A', text: 'MySQL' }, { key: 'B', text: 'Redis' }, { key: 'C', text: 'PostgreSQL' }] },
+      { no: 3, qid: 103, type: 3, typeName: '判断题', score: 5, confidence: '低',
+        stem: 'TCP 三次握手完成后连接即可直接传输数据。',
+        options: [{ key: 'A', text: '正确' }, { key: 'B', text: '错误' }] },
+      { no: 4, qid: 104, type: 4, typeName: '编程题', score: 20,
+        stem: '给定 n，求 1 到 n 的和。',
+        options: [], programming: { oj_id: 8801, input_format: '一个整数 n', output_format: '一个整数', sample_1: '3\n6', sample_2: '100\n5050', prompt: 'n 可能很大，用 long long', time_limit: 1000, memory_limit: 256 } },
+      { no: 5, qid: 105, type: 5, typeName: '填空题', score: 5, stem: 'TCP 三次握手第一步客户端发送 ____ 报文。', options: [], blanks: ['SYN'] },
+      { no: 6, qid: 106, type: 1, typeName: '单选题', score: 5, stem: 'RAID 5 最少需要几块磁盘？', options: [{ key: 'A', text: '2 块' }, { key: 'B', text: '3 块' }, { key: 'C', text: '4 块' }] },
+    ],
+  };
+  $('osName').textContent = 'demo';
+  setState('running');
+  renderCards();
+  renderAdvice({ no: 1, qid: 101, keys: ['B'], hit: true, how: 'exact', confidence: '高', title: '第1题 → B', lines: [], typeName: '单选题', score: 5 });
+  [['ok', '演示数据已加载，共 6 题 / 45 分'], ['ok', '[1/6] qid=101 单选题 选项3 以下哪个 HTTP 状态码表示资源不存在？'],
+   ['ok', '[2/6] qid=102 多选题 选项3 以下属于关系型数据库的有？'], ['warn', '[3/6] qid=103 判断题 未对齐: 答题卡里没有这一题'],
+   ['ok', '[4/6] qid=104 编程题 oj_id=8801'], ['ok', '第1题 → B (exact)'], ['info', '跟随模式：每 1200ms 读一次当前题']]
+    .forEach(([level, msg]) => addLog({ t: new Date().toTimeString().slice(0, 8), level, msg }));
+  if (new URLSearchParams(location.search).get('cfg') === '1') {
+    fillCfg({ bark: { hasKey: true, key: '****AB12', server: 'https://api.day.app' }, group: 'OJ',
+              llm: { model: 'gpt-4o-mini', baseUrl: 'https://api.openai.com/v1', hasKey: true }, wecom: '已配置' });
+    $('cfgMask').classList.add('on');
+  }
+} else {
+  connect();
+}
+</script>
+</body>
+</html>

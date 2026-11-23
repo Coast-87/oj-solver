@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html>
+<head lang="en">
+    <meta charset="UTF-8">
+    <title>测试摄像头</title>
+    <link rel="stylesheet" href="css/public.css"/>
+    <link rel="stylesheet" href="css/main.css?v=1.0.03"/>
+    <link rel="stylesheet" href="/static/layui/dist/css/layui.css">
+    <script src="/static/js/jquery-3.4.1.min.js"></script>
+    <script src="/static/layui/dist/layui.js"></script>
+    <script src="js/sessionStorageWithExpiry.js?v=1.0.1"></script>
+    <script src="js/qrcode.js?v=1.0.1"></script>
+</head>
+<style>
+    .test_video_box {
+        max-width: 640px;
+        margin: 20px auto;
+        padding: 20px;
+        background: #fff;
+        border-radius: 12px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+    }
+
+    /* 视频预览样式 */
+    .video-preview {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 4/3;
+        border-radius: 8px;
+        background: #2c3e50;
+        transform: scaleX(-1); /* 镜像翻转 */
+    }
+
+    /* 拍照按钮样式 */
+    .capture-btn {
+        display: block;
+        width: 200px;
+        margin: 20px auto 0;
+        padding: 12px 24px;
+        font-size: 16px;
+        color: #fff;
+        background: linear-gradient(135deg, #08ca99, #00b4ff);
+        border: none;
+        border-radius: 25px;
+        cursor: pointer;
+        transition: all 0.3s;
+    }
+    .capture-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 15px rgba(8, 202, 153, 0.4);
+    }
+
+    /* 照片预览样式 */
+    .photo-preview {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 4/3;
+        border-radius: 8px;
+        background: #f0f0f0;
+    }
+
+    /* 操作按钮容器 */
+    .upload-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+        margin-top: 20px;
+    }
+
+    /* 通用按钮样式 */
+    .action-btn {
+        padding: 12px 24px;
+        font-size: 16px;
+        border: none;
+        border-radius: 25px;
+        cursor: pointer;
+        transition: all 0.3s;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+    }
+
+    /* 主要按钮样式 */
+    .primary {
+        background: linear-gradient(135deg, #08ca99, #00b4ff);
+        color: white;
+    }
+
+    /* 次要按钮样式 */
+    .secondary {
+        background: #f0f0f0;
+        color: #333;
+        border: 1px solid #ddd;
+    }
+
+    /* 按钮悬停效果 */
+    .action-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+
+    .icon {
+        font-size: 18px;
+    }
+</style>
+<body>
+<div class="page_container">
+    <!--    <div class="oj_header">-->
+    <!--        <ul class="oj_nav clearfix">-->
+    <!--            <li><a href="#">赛事</a></li>-->
+    <!--            <li><a href="#">题库</a></li>-->
+    <!--        </ul>-->
+    <!--    </div>-->
+    <div class="oj_center">
+        <div class="oj_title">
+            <span id="title"></span>
+        </div>
+        <div class="oj_video_test">
+            <div class="test_progress clearfix">
+                <div class="step_item"><p>1</p><p>电脑端测试摄像头</p></div>
+                <div class="step_item step_active"><p>2</p><p>手机端测试摄像头</p></div>
+                <div class="step_item"><p>3</p><p>电脑端测试共享屏幕</p></div>
+                <div class="step_item"><p>4</p><p>阅读考试须知</p></div>
+            </div>
+            <div class="test_attention" style="width: 60%">
+                <p>请确保正脸清晰后，点击“点击拍照”按钮。考试期间摄像头将持续开启，所拍照片将用于与考场监控画面比对。</p>
+            </div>
+            <p style="text-align: center;color: #666;">请用<span style="color: red;">手机微信</span>扫描下方二维码，开启手机端第二视角摄像头监考。</p>
+            <div class="test_video_box"><div class="myvideo" id="qrcode"></div></div>
+            <p class="video_mobile_show" style="color: red;text-align: center;display: none;">！手机端第二视角监考已打开，请点击下一步。</p>
+            <div class="video_tips">
+                <p><img src="/static/images/mobile_shiyi.png"></p>
+                <p>手机端第二视角示意图</p><br>
+                <p style="text-align: left;width: 50%;margin: auto;color: red;">手机端第二视角监考要求：</p>
+                <p style="text-align: left;width: 50%;margin: auto;">操作：微信扫考试二维码 → 确认画面 → 固定手机！</p>
+                <p style="text-align: left;width: 50%;margin: auto;">1.手机 + 支架：用手机前置摄像头 + 支架固定（全程勿动！）</p>
+                <p style="text-align: left;width: 50%;margin: auto;">2.摆放位置（可参考上图）</p>
+                <p style="text-align: left;width: 50%;margin: auto;">必须拍到：</p>
+                <p style="text-align: left;width: 50%;margin: auto;">▪️ 考生侧脸 & 耳朵</p>
+                <p style="text-align: left;width: 50%;margin: auto;">▪️ 双手全程可见</p>
+                <p style="text-align: left;width: 50%;margin: auto;">▪️ 电脑完整屏幕 + 键盘鼠标</p>
+                <p style="text-align: left;width: 50%;margin: auto;">▪️ 桌面 & 背景环境</p>
+                <p style="text-align: left;width: 50%;margin: auto;">提示：未达标或作弊 → 成绩作废！</p>
+            </div>
+            <div class="operation_step clearfix" style="margin-top: 20px;">
+                <div class="back_step">
+                    <a href="/exam_jts_program/video.html"><< 返回上一步</a>
+                </div>
+                <div class="jump_step" style="float:right;">
+                    <a href="#">下一步</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+    var paper_id = null;
+    var mobileCheckInterval = null; // 声明在全局作用域
+
+    function init(){
+        $.ajax({
+            url : "/index/Exam/paper",
+            data : "{}",
+            dataType : 'json',
+            type : 'post',
+            success:function (res){
+                if (res.code == 400){
+                    layer.msg(res.msg,{icon:5,time:2500},function (){
+                        history.back();
+                    });
+                }else{
+                    //无需摄像头 || 已经开考了
+                    if (res.data.is_carema == 0 || res.data.status != 0){
+                        location.href="/exam_jts_program/examNotice.html"
+                    }
+                    paper_id = res.data.id;
+                    $('#title').html(res.data.title);
+                    $.ajax({
+                        url : "/index/User/user",
+                        data : "{}",
+                        dataType : 'json',
+                        type : 'post',
+                        success:function (res){
+                            if (res.data){
+                                generateQRCode(paper_id,res.data.id);
+                                if (sessionStorageManager.get('camera_mobile'+paper_id)){
+                                    $('.video_mobile_show').show();
+                                    $('.jump_step a').attr('href', '/exam_jts_program/screenSharing.html').css({
+                                        'background-color': '#5370ff',
+                                        'box-shadow': '0 4px 15px rgba(83,112,255,0.3)',
+                                        'color': '#fff'
+                                    });
+                                }else{
+                                    setTimeout(function (){
+                                        clearSnapshotInterval();
+                                        mobileCheckInterval  = setInterval(function (){
+                                            $.ajax({
+                                                url : "/index/MobileCamera/checkMobile",
+                                                data : {id:paper_id,uid:res.data.id},
+                                                dataType : 'json',
+                                                type : 'post',
+                                                success:function (res){
+                                                    if (res.code == 200){
+                                                        $('.video_mobile_show').show();
+                                                        layer.alert('手机端第二视角监考已打开，请点击下一步。');
+                                                        $('.jump_step a').attr('href', '/exam_jts_program/screenSharing.html').css({
+                                                            'background-color': '#5370ff',
+                                                            'box-shadow': '0 4px 15px rgba(83,112,255,0.3)',
+                                                            'color': '#fff'
+                                                        });
+                                                        sessionStorageManager.set('camera_mobile'+paper_id, 1, 1500);
+                                                        clearSnapshotInterval();
+                                                    }
+                                                }
+                                            });
+                                        },4000);//4秒请求一次，看手机端是否扫码了
+                                    },10000);//10s后才定时调用访问手机端有没有扫码
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    // 清除定时器的函数
+    function clearSnapshotInterval() {
+        if (mobileCheckInterval){
+            clearInterval(mobileCheckInterval);
+            mobileCheckInterval = null;
+        }
+    }
+
+    // 在页面卸载时清除interval
+    window.addEventListener('beforeunload', function() {
+        clearSnapshotInterval();
+    });
+
+    const qrCodeContainer = document.getElementById('qrcode');
+    function generateQRCode(id,uid){
+        // 创建新二维码
+        new QRCode(qrCodeContainer, {
+            text: 'https://oj.52jingsai.com/exam_jts_program/invigilate.html?id='+id+'&uid='+uid,
+            width: 245,
+            height: 245,
+            colorDark: "#000000",
+            colorLight: "#ffffff",
+            correctLevel: QRCode.CorrectLevel.H
+        });
+    }
+    // 初始化
+    $(document).ready(() => {init()});
+</script>
+</body>
+</html>

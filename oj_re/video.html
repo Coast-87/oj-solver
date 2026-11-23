@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html>
+<head lang="en">
+    <meta charset="UTF-8">
+    <title>测试摄像头</title>
+    <link rel="stylesheet" href="css/public.css"/>
+    <link rel="stylesheet" href="css/main.css?v=1.0.03"/>
+    <link rel="stylesheet" href="/static/layui/dist/css/layui.css">
+    <script src="/static/js/jquery-3.4.1.min.js"></script>
+    <script src="/static/layui/dist/layui.js"></script>
+    <script src="js/sessionStorageWithExpiry.js?v=1.0.1"></script>
+</head>
+<style>
+    .test_video_box {
+        max-width: 640px;
+        margin: 20px auto;
+        padding: 20px;
+        background: #fff;
+        border-radius: 12px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+    }
+
+    /* 视频预览样式 */
+    .video-preview {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 4/3;
+        border-radius: 8px;
+        background: #2c3e50;
+        transform: scaleX(-1); /* 镜像翻转 */
+    }
+
+    /* 拍照按钮样式 */
+    .capture-btn {
+        display: block;
+        width: 200px;
+        margin: 20px auto 0;
+        padding: 12px 24px;
+        font-size: 16px;
+        color: #fff;
+        background: linear-gradient(135deg, #00b4ff, #5370ff);
+        border: none;
+        border-radius: 25px;
+        cursor: pointer;
+        transition: all 0.3s;
+    }
+    .capture-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 15px rgba(8, 202, 153, 0.4);
+    }
+
+    /* 照片预览样式 */
+    .photo-preview {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 4/3;
+        border-radius: 8px;
+        background: #f0f0f0;
+    }
+
+    /* 操作按钮容器 */
+    .upload-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+        margin-top: 20px;
+    }
+
+    /* 通用按钮样式 */
+    .action-btn {
+        padding: 12px 24px;
+        font-size: 16px;
+        border: none;
+        border-radius: 25px;
+        cursor: pointer;
+        transition: all 0.3s;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+    }
+
+    /* 主要按钮样式 */
+    .primary {
+        background: linear-gradient(135deg, #00b4ff, #5370ff);
+        color: white;
+    }
+
+    /* 次要按钮样式 */
+    .secondary {
+        background: #f0f0f0;
+        color: #333;
+        border: 1px solid #ddd;
+    }
+
+    /* 按钮悬停效果 */
+    .action-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+
+    .icon {
+        font-size: 18px;
+    }
+</style>
+<body>
+<div class="page_container">
+<!--    <div class="oj_header">-->
+<!--        <ul class="oj_nav clearfix">-->
+<!--            <li><a href="#">赛事</a></li>-->
+<!--            <li><a href="#">题库</a></li>-->
+<!--        </ul>-->
+<!--    </div>-->
+    <div class="oj_center">
+        <div class="oj_title">
+            <span id="title"></span>
+        </div>
+        <div class="oj_video_test" style="width: 1440px;">
+            <div class="test_progress clearfix">
+                <div class="step_item step_active"><p>1</p><p>电脑端测试摄像头</p></div>
+                <div class="step_item"><p>2</p><p>手机端测试摄像头</p></div>
+                <div class="step_item"><p>3</p><p>电脑端测试共享屏幕</p></div>
+                <div class="step_item"><p>4</p><p>阅读考试须知</p></div>
+            </div>
+            <div class="test_attention" style="width: 42%;">
+                <p>请确保正脸清晰后，点击“点击拍照”按钮 ，请确保人像拍摄清晰再上传照片。</p>
+            </div>
+            <p style="text-align: center;color: #666;">考试期间摄像头将持续开启，所拍照片将用于与考场监控画面比对。</p><br>
+            <p style="color: red;text-align: center;">请确保是本人清晰人像，如拍摄物体或他人，视为作弊处理！</p>
+            <div class="test_video_box">
+                <div class="myvideo">
+                    <video id="video" class="video-preview"></video>
+                    <div class="action-area">
+                        <button id="picture" class="capture-btn">
+                            <span class="icon">📸</span> 点击拍照
+                        </button>
+                    </div>
+                </div>
+                <div class="mypic" style="display:none">
+                    <canvas id="canvas" class="photo-preview"></canvas>
+                    <div class="upload-controls">
+                        <button id="retryBtn" class="action-btn secondary">
+                            <span class="icon">🔄</span> 重新拍摄
+                        </button>
+                        <button id="picup" class="action-btn primary">
+                            <span class="icon">📤</span> 立即上传
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="video_tips">
+                1.网络与环境：请在考前检测网络状况，确保考试全程稳定流畅。 (建议：检查网速、连接稳定性)环境应封闭、安静，照明条件良好，不逆光。<br/>
+                2.信息保密：考生个人信息仅用于本次考试身份验证及考试过程，我们承诺严格保密，严禁泄露。<br/>
+                3.诚信考试：所有考生须诚信应考、独立作答。严禁替考、作弊等违规行为，一经查实，将取消考试成绩。特此告知。
+            </div>
+            <div class="operation_step clearfix">
+                <div class="jump_step">
+                    <a href="#">下一步</a>
+                </div>
+            </div>
+<!--            <div class="operation_step clearfix">-->
+<!--                <div class="back_step">-->
+<!--&lt;!&ndash;                    <a href="#"><< 返回上一步</a>&ndash;&gt;-->
+<!--                </div>-->
+<!--                <div class="jump_step">-->
+<!--                    <a href="#">下一步</a>-->
+<!--&lt;!&ndash;                    <span>若没有摄像头，则跳过这一步</span>&ndash;&gt;-->
+<!--                </div>-->
+<!--            </div>-->
+        </div>
+    </div>
+</div>
+<script>
+
+    var paper_id = null;
+    var carema_type = 0;
+    function init(){
+        $.ajax({
+           url : "/index/Exam/paper",
+           data : "{}",
+           dataType : 'json',
+           type : 'post',
+           success:function (res){
+               if (res.code == 400){
+                   layer.msg(res.msg,{icon:5,time:2500},function (){
+                       history.back();
+                   });
+               }else{
+                   //无需摄像头 || 已经开考了
+                   if (res.data.is_carema == 0 || res.data.status != 0){
+                       location.href="/exam_jts_program/examNotice.html"
+                   }
+                   paper_id = res.data.id;
+                   carema_type = res.data.carema_type;
+                   // 检查缓存
+                   if(sessionStorageManager.get('camera'+paper_id)){
+                       $('.mypic').show();
+                       $('.myvideo').hide();
+                       $canvas.css('background-image', `url(${sessionStorageManager.get('camera'+paper_id)})`);
+                       //需要手机端摄像头
+                       if (carema_type == 2){
+                           $('.jump_step a').attr('href', '/exam_jts_program/videoMobile.html').css({
+                               'background-color': '#5370ff',
+                               'box-shadow': '0 4px 15px rgba(83,112,255,0.3)',
+                               'color': '#fff'
+                           });
+                       }else{
+                           //pc单摄
+                           $('.jump_step a').attr('href', '/exam_jts_program/examNotice.html').css({
+                               'background-color': '#5370ff',
+                               'box-shadow': '0 4px 15px rgba(83,112,255,0.3)',
+                               'color': '#fff'
+                           });
+                       }
+                   }
+                   $('#title').html(res.data.title);
+               }
+           }
+        });
+    }
+    init();
+</script>
+<script>
+    // 初始化摄像头
+    let mediaStream = null;
+    const $video = $('#video');
+    const $canvas = $('#canvas');
+    const ctx = $canvas[0].getContext('2d');
+
+    async function initCamera() {
+        try {
+            mediaStream = await navigator.mediaDevices.getUserMedia({
+                video: {
+                    width: { ideal: 245  },
+                    height: { ideal: 140 },
+                    facingMode: "user"
+                }
+            });
+            $video[0].srcObject = mediaStream;
+            await $video[0].play();
+            // 同步设置canvas尺寸
+            // const videoWidth = $video[0].videoWidth;
+            // const videoHeight = $video[0].videoHeight;
+            const videoWidth = '245px';
+            const videoHeight = '140px';
+            $canvas.width(videoWidth).height(videoHeight);
+
+        } catch (error) {
+            console.error('摄像头初始化失败:', error);
+            layer.msg('摄像头访问失败，请检查权限和设备');
+        }
+    }
+
+    // 拍照功能
+    $('#picture').click(() => {
+        if (!mediaStream) return;
+        try {
+            ctx.drawImage($video[0],
+                0, 0, $video[0].videoWidth, $video[0].videoHeight,
+                0, 0, $canvas.width()+55, $canvas.height()+10
+            );
+            $('.myvideo').hide();
+            $('.mypic').show();
+        } catch (error) {
+            layer.msg('拍照失败，请重试');
+        }
+    });
+
+    // 重新拍摄
+    $('#retryBtn').click(() => {
+        $('.myvideo').show();
+        $('.mypic').hide();
+        ctx.clearRect(0, 0, $canvas.width(), $canvas.height());
+    });
+
+    // 上传功能
+    $('#picup').click(async () => {
+        const loading = layer.load(2);
+        try {
+            const blob = await new Promise(resolve =>
+                $canvas[0].toBlob(resolve, 'image/jpeg', 0.9)
+            );
+            const formData = new FormData();
+            formData.append('image', blob, 'exam_photo.jpg');
+            const res = await $.ajax({
+                url: '/index/File/upload',
+                type: 'POST',
+                data: formData,
+                processData: false,
+                contentType: false
+            });
+            if (res.code === 200) {
+                sessionStorageManager.set('camera'+paper_id, res.camera, 5400);
+                layer.msg('上传成功，请点击下一步！',{icon:1,time:2500});
+                //需要手机端摄像头
+                if (carema_type == 2){
+                    $('.jump_step a').attr('href', '/exam_jts_program/videoMobile.html').css({
+                        'background-color': '#5370ff',
+                        'box-shadow': '0 4px 15px rgba(83,112,255,0.3)',
+                        'color': '#fff'
+                    });
+                }else{
+                    //pc单摄
+                    $('.jump_step a').attr('href', '/exam_jts_program/examNotice.html').css({
+                        'background-color': '#5370ff',
+                        'box-shadow': '0 4px 15px rgba(83,112,255,0.3)',
+                        'color': '#fff'
+                    });
+                }
+            }
+        } catch (error) {
+            layer.msg(error.responseJSON?.msg || '上传失败');
+        } finally {
+            layer.close(loading);
+        }
+    });
+
+    // 初始化
+    $(document).ready(() => {
+        if (location.protocol !== 'https:') {
+            const redirectUrl = 'https://' + location.host + location.pathname + location.search + location.hash;
+            location.replace(redirectUrl);
+        }
+        initCamera();
+    });
+</script>
+</body>
+</html>

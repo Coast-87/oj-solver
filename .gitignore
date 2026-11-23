@@ -1,0 +1,32 @@
+# ===== 敏感：本地真实凭据，绝不入库 =====
+oj_re/oj-solver/config.json
+oj_re/push-relay/.token.deploy
+**/.env
+**/config.local.json
+
+# ===== 运行产物 =====
+oj_re/push-relay/data/
+oj_re/oj-solver/exports/
+**/exports/
+**/logs/
+*.log
+*/题库.*
+**/*.src.json
+**/answers.template.json
+
+# ===== 依赖与系统 =====
+node_modules/
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+.venv/
+
+# ===== 工具目录 =====
+.workbuddy/
+
+# ===== 临时 =====
+*.tmp
+*.bak
+*.bak-*
+chrome-profile/

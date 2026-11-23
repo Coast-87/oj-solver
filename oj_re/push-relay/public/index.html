@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#FFF8F2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>推送</title>
+<link rel="manifest" href="manifest.json">
+<style>
+  :root{
+    --canvasA:#FFF8F2; --canvasB:#F2F0FF;
+    --card:#FFFFFF; --cardSoft:#FBF8FF;
+    --edge:#EDE5FB; --edgeStrong:#DDD2F5;
+    --ink:#3A3355; --inkSoft:#6A6386; --inkFaint:#9A93B4;
+    --primary:#8B7BF7; --primaryDeep:#6E5AE6;
+    --high:#1FA971; --medium:#D9861B; --low:#D94C5C;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0;color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei",-apple-system,"Segoe UI",sans-serif;
+    background:
+      radial-gradient(520px 320px at 0% -10%, #FFE6D6 0%, transparent 60%),
+      radial-gradient(540px 340px at 100% 0%, #DCEBFF 0%, transparent 58%),
+      linear-gradient(160deg, var(--canvasA), var(--canvasB));
+    display:flex;flex-direction:column;
+    padding:env(safe-area-inset-top) 12px calc(env(safe-area-inset-bottom) + 12px);
+  }
+  header{
+    display:flex;align-items:center;gap:10px;padding:12px 14px;margin:10px 0 8px;
+    background:var(--card);border:2px solid var(--edge);border-radius:22px;
+    box-shadow:0 10px 26px -16px rgba(139,123,247,.6);flex:0 0 auto;
+  }
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--inkFaint);box-shadow:0 0 0 3px #fff;flex:0 0 auto}
+  .dot.on{background:var(--high);animation:breath 1.8s infinite}
+  .dot.off{background:var(--low)}
+  @keyframes breath{0%,100%{box-shadow:0 0 0 3px #fff,0 0 0 0 rgba(31,169,113,.45)}50%{box-shadow:0 0 0 3px #fff,0 0 0 7px rgba(31,169,113,0)}}
+  .title{font-size:15px;font-weight:700}
+  .sub{font-size:11px;color:var(--inkFaint);margin-top:1px}
+  .grow{flex:1}
+  .pill{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#F1ECFF;border:1px solid #DCD2FF;color:var(--ink);flex:0 0 auto}
+  button{
+    font:inherit;font-weight:600;border:2px solid var(--edgeStrong);border-radius:999px;
+    background:var(--cardSoft);color:var(--ink);padding:9px 14px;font-size:13px;
+    transition:transform .14s;
+  }
+  button:active{transform:scale(.96)}
+  button.primary{background:linear-gradient(180deg,#9A8CFA,var(--primaryDeep));color:#fff;border-color:var(--primaryDeep)}
+  button:disabled{opacity:.5}
+  #list{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding-bottom:8px}
+  .m{
+    background:var(--card);border:2px solid var(--edge);border-radius:18px;
+    padding:12px 14px;margin-bottom:9px;position:relative;
+    box-shadow:0 8px 20px -16px rgba(58,51,85,.5);
+  }
+  .m.unread{border-left:5px solid var(--primary)}
+  .m .t{font-size:14px;font-weight:700;line-height:1.4;margin-bottom:5px;padding-right:44px;word-break:break-word}
+  .m .b{font-size:13px;color:var(--inkSoft);line-height:1.6;white-space:pre-wrap;word-break:break-word}
+  .m .ts{position:absolute;top:12px;right:14px;font-size:10.5px;color:var(--inkFaint);font-variant-numeric:tabular-nums}
+  .m.big .t{font-size:16px}
+  .empty{color:var(--inkFaint);font-size:13px;text-align:center;padding:50px 20px;line-height:2}
+  .bar{
+    flex:0 0 auto;display:flex;gap:9px;padding:8px 0 0;
+  }
+  .bar button{flex:1}
+  /* 登录 */
+  #login{position:fixed;inset:0;background:rgba(58,51,85,.3);backdrop-filter:blur(4px);display:grid;place-items:center;padding:20px;z-index:10}
+  #login.off{display:none}
+  .box{width:100%;max-width:360px;background:var(--card);border:2px solid var(--edge);border-radius:24px;padding:22px 20px;box-shadow:0 18px 40px -20px rgba(139,123,247,.8)}
+  .box h2{margin:0 0 6px;font-size:17px}
+  .box p{margin:0 0 16px;font-size:12px;color:var(--inkFaint);line-height:1.7}
+  .box input{width:100%;font:inherit;font-size:14px;padding:11px 13px;border-radius:13px;border:2px solid var(--edge);background:var(--cardSoft);color:var(--ink);outline:none;margin-bottom:14px}
+  .box input:focus{border-color:var(--primary)}
+  .toast{
+    position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);
+    background:rgba(58,51,85,.94);color:#fff;font-size:13px;padding:10px 18px;border-radius:999px;
+    opacity:0;transition:all .25s;pointer-events:none;z-index:20;max-width:86vw;text-align:center;
+  }
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <div>
+    <div class="title">推送</div>
+    <div class="sub" id="sub">未连接</div>
+  </div>
+  <span class="grow"></span>
+  <span class="pill" id="unread" hidden>0</span>
+</header>
+
+<div id="list"><div class="empty">还没有消息<br>oj-solver 推一条过来就能看到</div></div>
+
+<div class="bar">
+  <button id="btnNotify">开启通知</button>
+  <button id="btnSetting" class="primary">设置</button>
+</div>
+
+<div id="login" class="off">
+  <div class="box">
+    <h2>连接中转</h2>
+    <p>填入服务器上的 PUSH_TOKEN。只存在本机浏览器，不上传别处。</p>
+    <input id="tok" type="password" placeholder="PUSH_TOKEN" autocomplete="current-password">
+    <button id="btnSave" class="primary" style="width:100%">保存并连接</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+// 支持 /?token=xxx 直接进（方便收藏成书签/主屏幕）
+const urlTok = new URLSearchParams(location.search).get('token');
+if (urlTok && urlTok.length >= 8) {
+  localStorage.setItem('relay_token', urlTok);
+  history.replaceState(null, '', location.pathname);
+}
+let token = localStorage.getItem('relay_token') || '';
+let es = null;
+let lastId = Number(localStorage.getItem('relay_last') || 0);
+const seen = new Set();
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(t._t);
+  t._t = setTimeout(() => t.classList.remove('on'), 2200);
+}
+
+function fmt(ts) {
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, '0');
+  const today = new Date();
+  const sameDay = d.toDateString() === today.toDateString();
+  return (sameDay ? '' : `${d.getMonth() + 1}/${d.getDate()} `) + `${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function render(m, { prepend = false } = {}) {
+  if (!m || seen.has(m.id)) return;
+  seen.add(m.id);
+  const list = $('list');
+  if (list.querySelector('.empty')) list.innerHTML = '';
+  const el = document.createElement('div');
+  el.className = 'm unread' + (String(m.title || '').includes('→') ? ' big' : '');
+  el.innerHTML = `<div class="ts">${fmt(m.ts)}</div>
+    <div class="t"></div><div class="b"></div>`;
+  el.querySelector('.t').textContent = m.title || '(无标题)';
+  el.querySelector('.b').textContent = m.body || '';
+  el.onclick = () => {
+    el.classList.remove('unread');
+    navigator.clipboard?.writeText(`${m.title || ''}\n${m.body || ''}`).then(() => toast('已复制')).catch(() => {});
+    markRead([m.id]);
+  };
+  if (prepend || !list.firstChild) list.appendChild(el);
+  else list.insertBefore(el, list.firstChild);
+  updateUnread();
+}
+
+function updateUnread() {
+  const n = document.querySelectorAll('#list .m.unread').length;
+  const pill = $('unread');
+  pill.hidden = n === 0;
+  pill.textContent = n > 99 ? '99+' : String(n);
+}
+
+async function markRead(ids) {
+  try {
+    await fetch('api/read', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ ids }),
+    });
+  } catch {}
+}
+
+function setConn(on, text) {
+  $('dot').className = 'dot ' + (on ? 'on' : 'off');
+  $('sub').textContent = text;
+}
+
+async function loadHistory() {
+  const r = await fetch(`api/messages?since=0&limit=100&token=${encodeURIComponent(token)}`);
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  const list = $('list');
+  list.innerHTML = '';
+  seen.clear();
+  (j.messages || []).slice().reverse().forEach((m) => render(m));
+  if (j.lastId) { lastId = j.lastId; localStorage.setItem('relay_last', String(lastId)); }
+  updateUnread();
+}
+
+function connect() {
+  if (es) es.close();
+  if (!token) { setConn(false, '未设置 token'); return; }
+  es = new EventSource(`api/stream?token=${encodeURIComponent(token)}`);
+  es.addEventListener('hello', (e) => {
+    const d = JSON.parse(e.data);
+    setConn(true, `已连接 · 共 ${d.lastId} 条`);
+  });
+  es.addEventListener('msg', (e) => {
+    const m = JSON.parse(e.data);
+    lastId = Math.max(lastId, m.id);
+    localStorage.setItem('relay_last', String(lastId));
+    render(m, { prepend: true });
+  });
+  es.onerror = () => { setConn(false, '连接断开，重试中'); es.close(); setTimeout(connect, 2500); };
+}
+
+// ---------- 通知订阅 ----------
+function b64ToU8(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const s = (b64 + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(s);
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
+
+async function regSW() {
+  if (!('serviceWorker' in navigator)) throw new Error('浏览器不支持 Service Worker');
+  const reg = await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready;
+  if (reg.active) reg.active.postMessage({ type: 'token', token });
+  return reg;
+}
+
+async function enableNotify() {
+  if (!token) return openLogin();
+  try {
+    if (!('Notification' in window)) {
+      toast('这个浏览器没有通知 API。iOS 请先「添加到主屏幕」再从图标打开');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      toast('通知被拒绝，去浏览器设置里允许');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('未授权通知'); return; }
+    const reg = await regSW();
+    const { key } = await (await fetch('api/vapid')).json();
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(key) });
+    }
+    const r = await fetch('api/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ subscription: sub.toJSON(), ua: navigator.userAgent }),
+    });
+    const j = await r.json();
+    if (!j.ok) { toast('订阅失败: ' + (j.error || r.status)); return; }
+    localStorage.setItem('relay_notify', '1');
+    $('btnNotify').textContent = '通知已开';
+    toast('通知已开，锁屏也能收到');
+  } catch (e) {
+    toast('订阅失败: ' + e.message);
+  }
+}
+
+function openLogin() {
+  $('tok').value = '';
+  $('login').classList.remove('off');
+  $('tok').focus();
+}
+
+$('btnSave').onclick = async () => {
+  const v = $('tok').value.trim();
+  if (v.length < 8) { toast('token 太短'); return; }
+  token = v;
+  localStorage.setItem('relay_token', token);
+  $('login').classList.add('off');
+  try {
+    await loadHistory();
+    connect();
+    regSW().catch(() => {});
+    toast('已连接');
+  } catch (e) {
+    toast('连接失败: ' + e.message);
+  }
+};
+$('btnSetting').onclick = openLogin;
+$('btnNotify').onclick = enableNotify;
+
+// iOS 从主屏幕打开时才有通知能力
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+if (isIOS && !standalone) {
+  setTimeout(() => toast('iOS：先点分享 →「添加到主屏幕」，再从图标打开才能开通知'), 1200);
+}
+if (localStorage.getItem('relay_notify') === '1') $('btnNotify').textContent = '通知已开';
+
+(async () => {
+  if (!token) { openLogin(); setConn(false, '未设置 token'); return; }
+  try {
+    await loadHistory();
+    connect();
+    regSW().catch(() => {});
+  } catch (e) {
+    setConn(false, '加载失败');
+    if (String(e.message).includes('401')) openLogin();
+  }
+})();
+</script>
+</body>
+</html>
