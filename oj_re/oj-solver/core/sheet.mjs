@@ -84,19 +84,40 @@ export function matchOptions(texts, options) {
 }
 
 // 主入口：给定题号 + 选项列表 + 答题卡 → 建议
+// 答题卡键的优先级：qid 才是跨用户稳定的，题号会随试卷顺序变
+//   "qid:12345"  推荐写法，绝不歧义
+//   "12345"      纯 qid，兼容
+//   "5"          题号，旧文件兜底
+export function lookupEntry(sheet, no, q) {
+  const tries = [`qid:${q.qid}`, String(q.qid), String(no)];
+  for (const k of tries) if (sheet[k]) return { entry: sheet[k], via: k };
+  return { entry: null, via: null };
+}
+
 export function advise(sheet, no, q) {
-  const entry = sheet[String(no)] || sheet[String(q.qid)];
-  if (!entry) return { hit: false, reason: '答题卡里没有这一题' };
+  const { entry, via } = lookupEntry(sheet, no, q);
+  if (!entry) return { hit: false, via: null, reason: `答题卡里没有这一题（qid=${q.qid}，题号=${no}）` };
+
+  // 题干核对：答题卡里若记了 stem，和当前题比一下。不同就说明题号对不上，但 qid 是对的
+  let warn = null;
+  if (entry.stem && via && !via.startsWith('qid:') && via !== String(q.qid)) {
+    const a = normText(entry.stem).slice(0, 24);
+    const b = normText(q.stem).slice(0, 24);
+    if (a && b && a !== b) warn = '答题卡记的题干与本题不符——按题号对上的，可能顺序不同，建议改用 qid 键';
+  }
+
   const texts = answerTexts(entry);
-  if (!texts.length) return { hit: false, reason: '答案为空' };
+  if (!texts.length) return { hit: false, via, warn, reason: '答案为空' };
   const tf = tfOf(texts, q.options);
-  if (tf) return { hit: true, keys: [tf], how: 'truefalse', entry, confidence: entry.confidence || '高' };
+  if (tf) return { hit: true, keys: [tf], how: 'truefalse', entry, via, warn, confidence: entry.confidence || '高' };
   const m = matchOptions(texts, q.options);
   return {
     hit: m.matched,
     keys: m.keys,
     how: m.how,
     entry,
+    via,
+    warn,
     confidence: entry.confidence || (m.matched ? '高' : '低'),
     reason: m.matched ? null : `未能对齐（${m.how}）: ${texts.join(' | ').slice(0, 80)}`,
   };
@@ -114,7 +135,7 @@ export function renderAdvice(no, q, adv) {
     lines: [
       q.typeName + (q.score ? ` · ${q.score}分` : ''),
       ...picked,
-      `置信 ${adv.confidence || '-'}${adv.hit ? '' : '（未对齐，需人工核对）'}`,
+      `置信 ${adv.confidence || '-'}${adv.hit ? '' : '（未对齐，需人工核对）'}${adv.warn ? ' · ' + adv.warn : ''}`,
       q.stem.slice(0, 120).replace(/\n/g, ' '),
     ],
   };

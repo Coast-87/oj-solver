@@ -138,7 +138,12 @@ async function main() {
         onEach: (q, a) => {
           const t = paper.map.get(q.qid);
           if (t) { t.answer = a.keys.join(''); t.confidence = a.confidence; t.analysis = a.analysis; }
-          eng.sheet[String(q.no)] = { answers: a.keys.map((k) => (q.options.find((o) => o.key === k) || {}).text || k), confidence: a.confidence };
+          eng.sheet[`qid:${q.qid}`] = {
+            answers: a.keys.map((k) => (q.options.find((o) => o.key === k) || {}).text || k),
+            confidence: a.confidence,
+            stem: q.stem.slice(0, 60),
+            was_no: q.no,
+          };
         },
       });
       console.log(`${C.g}作答完成 ${res.size}/${paper.size}${C.x}`);

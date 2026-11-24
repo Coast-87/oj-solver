@@ -164,9 +164,11 @@ const server = http.createServer(async (req, res) => {
         onEach: (q, a) => {
           const t = eng.paper.map.get(q.qid);
           if (t) { t.answer = a.keys.join(''); t.confidence = a.confidence; t.analysis = a.analysis; }
-          eng.sheet[String(q.no)] = {
+          eng.sheet[`qid:${q.qid}`] = {
             answers: a.keys.map((k) => (q.options.find((o) => o.key === k) || {}).text || k),
             confidence: a.confidence,
+            stem: q.stem.slice(0, 60),
+            was_no: q.no,
           };
           n++;
         },

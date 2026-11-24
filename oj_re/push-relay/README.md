@@ -32,6 +32,42 @@ oj-solver 侧 `config.json` 加一段：
 
 ---
 
+## 多用户隔离
+
+一份 relay 能给多人用，彼此看不到对方的题。隔离在四个维度：
+
+| 维度 | 做法 |
+|---|---|
+| 身份 | 每人一个 32 字节 token，`users.json` 里存 `{id, name, token, enabled, admin}` |
+| 消息 | 每条带 `uid`，`/api/messages` 只返回自己的 |
+| 实时 | SSE 连接记住 `uid`，只推给本人的连接 |
+| 设备 | 订阅记录带 `uid`，Web Push 只推本人的手机 |
+| 已读 | 只改自己的，不动别人的未读 |
+
+### 管理端
+
+浏览器打开 `/admin`，用管理员 token 登录：
+
+- 建用户 → 生成 token（只显示一次，复制给本人）
+- 重置 token（旧 token 立即失效）、禁用/启用、删除
+- 看每人的消息数、未读数、设备数、是否在线
+
+管理员是第一个用户（首次启动由 `PUSH_TOKEN` 生成），权限标记在 `users.json` 的 `admin` 字段。
+
+### 老部署升级
+
+直接替换 relay.mjs 重启即可：
+
+- 没有 `users.json` 时，用 `PUSH_TOKEN` 建管理员，token 不变，客户端无感
+- `messages.jsonl` 里没 `uid` 的老消息，全部归到最早的那个用户
+- `subs.json` 里没 `uid` 的老订阅，同样归到最早的用户
+
+### 隔离没做的事
+
+- 不做密码体系，token 即身份，丢了就重置。
+- 管理端不区分「超级管理员」和普通管理员，`admin:true` 都能管所有人。
+- 用户之间可以拿到同一套题的 qid，但答案要各自对齐——**答题卡按 qid 存，不能按题号**，因为不同人的题目顺序可能不同。
+
 ## 手机怎么收
 
 | 场景 | 通道 | 说明 |
@@ -57,7 +93,13 @@ oj-solver 侧 `config.json` 加一段：
 | POST | `/api/subscribe` | Bearer | 存 PushSubscription |
 | POST | `/api/read` | Bearer | `{ids:[]}`，空数组表示全部已读 |
 | GET | `/api/vapid` | 无 | 订阅要用的公钥 |
-| GET | `/api/health` | 无 | 消息数 / 订阅数 / SSE 连接数 |
+| GET | `/api/health` | 无 | 用户数 / 消息数 / 订阅数（不含用户明细） |
+| GET | `/api/whoami` | Bearer | 我是谁、未读数、设备数 |
+| GET | `/api/admin/users` | admin | 用户列表（token 掩码） |
+| POST | `/api/admin/users` | admin | 新建用户，返回明文 token（仅此一次） |
+| POST | `/api/admin/users/:id/token` | admin | 重置 token |
+| POST | `/api/admin/users/:id/enable` `/disable` | admin | 启用 / 禁用（禁用即踢下线） |
+| DELETE | `/api/admin/users/:id` | admin | 删用户，连同消息与订阅 |
 
 鉴权用一个 `PUSH_TOKEN`，不做用户体系。每 IP 每分钟 120 次上限，单请求 body ≤ 32KB。
 
@@ -115,8 +157,9 @@ push-relay/
 ## 测试
 
 ```
-node test/relay-e2e.mjs   → 32 通过 / 0 失败
-node test/link-e2e.mjs    →  9 通过 / 0 失败
+node test/relay-e2e.mjs    → 32 通过 / 0 失败
+node test/link-e2e.mjs     →  9 通过 / 0 失败
+node test/tenant-e2e.mjs   → 33 通过 / 0 失败
 ```
 
 `relay-e2e` 覆盖：静态资源、三种鉴权失败、VAPID 公钥 65 字节、推送落盘、历史与未读、SSE 建连与实时投递、订阅注册、`vapid t=..., k=...` 头格式、TTL/Urgency、空载荷（content-length 0）、410 自动清理订阅、已读标记、空 body 与超长 body 边界。

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#FFF8F2">
+<title>推送 · 用户管理</title>
+<style>
+  :root{
+    --canvasA:#FFF8F2; --canvasB:#F2F0FF;
+    --card:#FFFFFF; --cardSoft:#FBF8FF;
+    --edge:#EDE5FB; --edgeStrong:#DDD2F5;
+    --ink:#3A3355; --inkSoft:#6A6386; --inkFaint:#9A93B4;
+    --primary:#8B7BF7; --primaryDeep:#6E5AE6;
+    --high:#1FA971; --medium:#D9861B; --low:#D94C5C;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;color:var(--ink);min-height:100vh;
+    font-family:"PingFang SC","Microsoft YaHei",-apple-system,"Segoe UI",sans-serif;
+    background:
+      radial-gradient(620px 380px at 4% -6%, #FFE6D6 0%, transparent 60%),
+      radial-gradient(640px 400px at 96% 4%, #DCEBFF 0%, transparent 58%),
+      linear-gradient(150deg, var(--canvasA), var(--canvasB));
+    padding:18px;
+  }
+  .wrap{max-width:960px;margin:0 auto}
+  header{display:flex;align-items:center;gap:12px;padding:14px 18px;background:var(--card);border:2px solid var(--edge);border-radius:22px;box-shadow:0 10px 26px -16px rgba(139,123,247,.6);margin-bottom:14px;flex-wrap:wrap}
+  h1{font-size:17px;margin:0;font-weight:700}
+  .sub{font-size:11.5px;color:var(--inkFaint)}
+  .grow{flex:1}
+  button{font:inherit;font-weight:600;font-size:13px;border:2px solid var(--edgeStrong);border-radius:999px;background:var(--cardSoft);color:var(--ink);padding:8px 14px;cursor:pointer;transition:transform .14s}
+  button:active{transform:scale(.96)}
+  button.primary{background:linear-gradient(180deg,#9A8CFA,var(--primaryDeep));color:#fff;border-color:var(--primaryDeep)}
+  button.sm{padding:5px 11px;font-size:12px}
+  button.danger{color:#93202C;border-color:#F6C7CD;background:#FFEAEC}
+  .panel{background:var(--card);border:2px solid var(--edge);border-radius:22px;padding:16px 18px;margin-bottom:14px;box-shadow:0 10px 26px -16px rgba(139,123,247,.45)}
+  .panel h2{font-size:13px;margin:0 0 12px;color:var(--inkFaint);letter-spacing:.5px;text-transform:uppercase}
+  input{font:inherit;font-size:13.5px;padding:9px 12px;border-radius:12px;border:2px solid var(--edge);background:var(--cardSoft);color:var(--ink);outline:none}
+  input:focus{border-color:var(--primary)}
+  .row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+  .row input{flex:1;min-width:180px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--edge)}
+  th{font-size:11px;color:var(--inkFaint);font-weight:700;letter-spacing:.4px;text-transform:uppercase}
+  td.num{font-variant-numeric:tabular-nums;text-align:center}
+  .tag{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--edgeStrong);background:var(--cardSoft)}
+  .tag.on{background:#E6F8F0;border-color:#B6E9D4;color:#146B48}
+  .tag.off{background:#FFEAEC;border-color:#F6C7CD;color:#93202C}
+  .tag.adm{background:#F1ECFF;border-color:#DCD2FF;color:var(--primaryDeep)}
+  .tok{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:var(--inkSoft)}
+  .newtok{margin-top:12px;padding:12px;border-radius:14px;background:#F6F2FF;border:2px solid var(--edgeStrong);font-family:ui-monospace,Menlo,monospace;font-size:12.5px;word-break:break-all;display:none}
+  .newtok.on{display:block}
+  .newtok b{display:block;font-family:inherit;font-size:11.5px;color:var(--inkSoft);margin-bottom:6px;letter-spacing:.3px}
+  .hint{font-size:11.5px;color:var(--inkFaint);line-height:1.7}
+  #login{position:fixed;inset:0;background:rgba(58,51,85,.3);backdrop-filter:blur(4px);display:grid;place-items:center;padding:20px;z-index:20}
+  #login.off{display:none}
+  .box{width:100%;max-width:380px;background:var(--card);border:2px solid var(--edge);border-radius:24px;padding:24px 22px;box-shadow:0 18px 40px -20px rgba(139,123,247,.8)}
+  .box h2{margin:0 0 6px;font-size:17px}
+  .box p{margin:0 0 16px;font-size:12px;color:var(--inkFaint);line-height:1.7}
+  .box input{width:100%;margin-bottom:14px}
+  .box button{width:100%}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(16px);background:rgba(58,51,85,.94);color:#fff;font-size:13px;padding:10px 18px;border-radius:999px;opacity:0;transition:all .22s;pointer-events:none;z-index:30;max-width:88vw;text-align:center}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+  .empty{color:var(--inkFaint);font-size:13px;text-align:center;padding:26px}
+  @media(max-width:640px){
+    th:nth-child(3),td:nth-child(3){display:none}
+    .panel{padding:14px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>推送 · 用户管理</h1>
+      <div class="sub" id="who">未登录</div>
+    </div>
+    <span class="grow"></span>
+    <button id="btnRefresh">刷新</button>
+    <button id="btnLogout" class="sm">退出</button>
+  </header>
+
+  <div class="panel">
+    <h2>新建用户</h2>
+    <div class="row">
+      <input id="newName" placeholder="用户名字，比如「张三」或「计科2301-李四」" maxlength="40">
+      <button id="btnCreate" class="primary">生成 token</button>
+    </div>
+    <div class="newtok" id="newTok"><b>把这个 token 发给用户，只显示这一次</b><span id="newTokVal"></span></div>
+    <p class="hint">每人一个 token。用户拿自己的 token 打开手机端、填进 oj-solver 的 relay 配置，互相看不到对方的题。</p>
+  </div>
+
+  <div class="panel">
+    <h2>用户列表</h2>
+    <div id="listBox"><div class="empty">加载中…</div></div>
+  </div>
+</div>
+
+<div id="login">
+  <div class="box">
+    <h2>管理员登录</h2>
+    <p>输入管理员 token。只存在本机浏览器。</p>
+    <input id="admTok" type="password" placeholder="ADMIN / 管理员 token" autocomplete="current-password">
+    <button id="btnLogin" class="primary">进入</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let token = localStorage.getItem('relay_admin_token') || '';
+
+function toast(m) {
+  const t = $('toast'); t.textContent = m; t.classList.add('on');
+  clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 2200);
+}
+
+async function api(p, opt = {}) {
+  const r = await fetch(p, {
+    method: opt.method || (opt.body ? 'POST' : 'GET'),
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: opt.body ? JSON.stringify(opt.body) : undefined,
+  });
+  let j = null;
+  try { j = await r.json(); } catch {}
+  if (r.status === 401) { openLogin(); throw new Error('token 无效'); }
+  if (!j || j.ok === false) throw new Error((j && j.error) || ('HTTP ' + r.status));
+  return j;
+}
+
+function openLogin() { $('login').classList.remove('off'); $('admTok').value = ''; $('admTok').focus(); }
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+async function load() {
+  const me = await api('/api/whoami');
+  $('who').textContent = `${me.user.name}（${me.user.id}）· 管理员`;
+  const d = await api('/api/admin/users');
+  const rows = d.users.map((u) => `
+    <tr data-id="${esc(u.id)}">
+      <td><b>${esc(u.name)}</b><br><span class="tok">${esc(u.id)}</span></td>
+      <td class="tok">${esc(u.tokenMasked)}</td>
+      <td class="num">${u.msgs}</td>
+      <td class="num">${u.unread}</td>
+      <td class="num">${u.devices}</td>
+      <td class="num">${u.online ? '<span class="tag on">在线</span>' : '—'}</td>
+      <td>
+        <span class="tag ${u.enabled ? 'on' : 'off'}">${u.enabled ? '启用' : '禁用'}</span>
+        ${u.admin ? '<span class="tag adm">管理员</span>' : ''}
+      </td>
+      <td style="white-space:nowrap">
+        <button class="sm" data-act="token">重置token</button>
+        <button class="sm" data-act="${u.enabled ? 'disable' : 'enable'}">${u.enabled ? '禁用' : '启用'}</button>
+        ${u.admin ? '' : '<button class="sm danger" data-act="del">删除</button>'}
+      </td>
+    </tr>`).join('');
+  $('listBox').innerHTML = d.users.length
+    ? `<table><thead><tr><th>用户</th><th>token</th><th class="num">消息</th><th class="num">未读</th><th class="num">设备</th><th class="num">SSE</th><th>状态</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+    : '<div class="empty">还没有用户，上面新建一个</div>';
+
+  $('listBox').querySelectorAll('button[data-act]').forEach((btn) => {
+    btn.onclick = async () => {
+      const id = btn.closest('tr').dataset.id;
+      const act = btn.dataset.act;
+      try {
+        if (act === 'token') {
+          const r = await api(`/api/admin/users/${id}/token`, { method: 'POST', body: {} });
+          showNewTok(r.token, '新 token 已生成，旧 token 立刻失效');
+        } else if (act === 'del') {
+          if (!confirm('删除这个用户？他的消息和订阅会一起清掉')) return;
+          await api(`/api/admin/users/${id}`, { method: 'DELETE' });
+          toast('已删除');
+        } else {
+          await api(`/api/admin/users/${id}/${act}`, { method: 'POST', body: {} });
+          toast(act === 'enable' ? '已启用' : '已禁用');
+        }
+        load();
+      } catch (e) { toast(e.message); }
+    };
+  });
+}
+
+function showNewTok(tok, note) {
+  $('newTokVal').textContent = tok;
+  $('newTok').classList.add('on');
+  if (note) $('newTok').querySelector('b').textContent = note;
+}
+
+$('btnLogin').onclick = async () => {
+  token = $('admTok').value.trim();
+  if (!token) return;
+  localStorage.setItem('relay_admin_token', token);
+  try {
+    await load();
+    $('login').classList.add('off');
+    toast('已登录');
+  } catch (e) { toast(e.message); }
+};
+$('admTok').onkeydown = (e) => { if (e.key === 'Enter') $('btnLogin').click(); };
+
+$('btnCreate').onclick = async () => {
+  const name = $('newName').value.trim();
+  if (!name) { toast('先填名字'); return; }
+  try {
+    const r = await api('/api/admin/users', { body: { name } });
+    showNewTok(r.token, `已创建「${r.user.name}」，token 只显示这一次`);
+    $('newName').value = '';
+    load();
+  } catch (e) { toast(e.message); }
+};
+
+$('btnRefresh').onclick = () => load().catch((e) => toast(e.message));
+$('btnLogout').onclick = () => { localStorage.removeItem('relay_admin_token'); token = ''; openLogin(); };
+
+if (token) { load().then(() => $('login').classList.add('off')).catch(() => openLogin()); }
+else openLogin();
+</script>
+</body>
+</html>

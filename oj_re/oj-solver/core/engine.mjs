@@ -118,7 +118,8 @@ export class Engine extends EventEmitter {
             const adv = advise(this.sheet, q.no, q);
             this.lastAdvice = { no: q.no, q, adv };
             this.emit('advice', this.lastAdvice);
-            if (adv.hit) this.log('ok', `第${q.no}题 → ${adv.keys.join('')} (${adv.how})`);
+            if (adv.hit) this.log('ok', `第${q.no}题 → ${adv.keys.join('')} (${adv.how}${adv.via ? ', ' + adv.via : ''})`);
+            if (adv.warn) this.log('warn', `第${q.no}题 ${adv.warn}`);
             else this.log('warn', `第${q.no}题 未对齐: ${adv.reason || ''}`);
             if (autoPush && this.pushCfg) {
               const r = renderAdvice(q.no, q, adv);

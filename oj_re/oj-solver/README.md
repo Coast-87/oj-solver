@@ -115,15 +115,19 @@ relay 走 `POST` 带 `Authorization: Bearer <token>`，body 是 `{title, body, t
 
 ## 答题卡
 
-`sheet/answers.json`，键是**题号**（题库里的 `no`），值是选项文本：
+`sheet/answers.json`，键用 **qid**，值是选项文本：
 
 ```json
 {
-  "1": { "answers": ["404 资源不存在"], "confidence": "高" },
-  "2": { "answers": ["MySQL", "PostgreSQL"], "confidence": "中" },
-  "3": { "answers": ["对"], "confidence": "低" }
+  "qid:12345": { "answers": ["404 资源不存在"], "confidence": "高" },
+  "qid:12346": { "answers": ["MySQL", "PostgreSQL"], "confidence": "中" },
+  "qid:12347": { "answers": ["对"], "confidence": "低" }
 }
 ```
+
+**别用题号当键。** 同一场考试不同考生拿到的题目顺序可能不一样，A 的第 5 题和 B 的第 5 题可以是完全不同的两道题。`qid` 是服务端给题目的稳定标识，同一道题在任何人机器上都一样，按 qid 对齐才安全。
+
+查找顺序：`qid:12345` → `12345`（裸 qid，兼容）→ `5`（题号，旧文件兜底）。命中题号键时会比对 `stem` 字段，题干不符就告警。
 
 对齐算法：归一化 → 精确 → 双向包含 → 字符重叠率 >0.75。判断题 `对/错` 自动映射到屏幕上的「正确/错误」。存文本不存字母，选项被改写也能对上。
 

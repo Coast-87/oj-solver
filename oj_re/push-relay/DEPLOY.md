@@ -114,3 +114,42 @@ sudo systemctl disable --now push-relay
 - 7870 端口**没有**对公网放行（腾讯云安全组未开），也不需要开 —— 全部流量走 Caddy 的 443。
 - 服务器上 80/443 归 Caddy（用户的「阿星 API」），8080/7863/7864 等端口已有服务，relay 只占 7870。
 - VAPID 密钥在 `data/vapid.json`，删了会重新生成，已订阅设备需重订。
+
+---
+
+## v2 多租户（2026-11-24 部署）
+
+之前是单 token 设计，所有人共用一个流，多人用会互相看到题。已改成多租户：
+
+| 维度 | 隔离方式 |
+|---|---|
+| 身份 | 每人独立 token，存 `data/users.json` |
+| 消息 | 带 `uid`，接口与 SSE 都只回自己的 |
+| 设备 | 订阅带 `uid`，Web Push 只推本人的 |
+| 已读 | 只改自己的 |
+
+**管理员**：`u_10df9843`（名字「管理员」），token 沿用原来的 `9c8b37a8…78e4`，完整值不变。
+
+**管理端**：https://api.youoy77.top/push/admin
+
+**升级时的数据迁移**（已执行）：
+- `users.json` 不存在 → 用旧 `PUSH_TOKEN` 建管理员，token 不变，客户端无感
+- 4 条历史消息无 `uid` → 全部归到管理员
+- `subs.json` 无 `uid` → 同样归管理员
+
+**接口变化**：
+- 新增 `/api/whoami`（我是谁、未读数、设备数）
+- 新增 `/api/admin/users` 系列（仅管理员）
+- `/api/health` 加了 `version` 和 `users`，不再暴露用户明细
+- 其余路径与参数不变，老的 oj-solver 配置照常工作
+
+**线上实测**（2026-11-24）：
+- 建临时用户 → 推 1 条 → 管理员视角 4 条不含该条 → 临时用户视角 1 条
+- 普通用户访问 `/api/admin/users` → 403
+- 禁用用户 → 旧 token 立即 401；重置 token → 旧值立即失效
+- 删除用户 → 连带删掉其消息（`removedMsgs` 返回条数）
+- `tenant-e2e.mjs` 33 项全过
+
+**开号给用户**：管理端点「生成 token」，把 token 发给他。他填进：
+- 手机端 `https://api.youoy77.top/push/?token=<他的token>`
+- oj-solver 的 `config.json` → `relay.token`
