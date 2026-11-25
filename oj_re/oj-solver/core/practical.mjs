@@ -244,13 +244,17 @@ export function describeXlsx(buf) {
     // 连同其下方 1-5 行一起带上，让模型知道统计表在哪、维度是什么。
     const sparse = [];
     const cellMap = new Map();   // "J5" -> value
-    const cellRe = /<c([^>]*)r="([A-Z]+)(\d+)"([^>]*)?(?:\/>|>([\s\S]*?)<\/c>)/g;
+    // 先把所有 <c ...> 标签整体抓出来，再分别解析 ref / t / v。
+    // 老写法 /<c([^>]*)r="([A-Z]+)(\d+)".../ 会因 [^>]* 贪婪而错位（实测 I16 永远取不到）。
+    const cellRe = /<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
     let cc;
     while ((cc = cellRe.exec(xml))) {
-      const attrs = (cc[1] || '') + (cc[4] || '');
-      const col = cc[2], row = Number(cc[3]);
-      const body = cc[5] || '';
-      const isShared = /\bt="s"/.test(attrs);
+      const attrStr = cc[1] || '';
+      const body = cc[2] || '';
+      const refM = attrStr.match(/\br="([A-Z]+)(\d+)"/);
+      if (!refM) continue;
+      const col = refM[1], row = Number(refM[2]);
+      const isShared = /\bt="s"/.test(attrStr);
       const t = body.match(/<t[^>]*>([^<]*)<\/t>/);
       const v = body.match(/<v>([^<]*)<\/v>/);
       let val = t ? t[1] : (v ? v[1] : '');
@@ -262,15 +266,19 @@ export function describeXlsx(buf) {
       if (val !== '') cellMap.set(`${col}${row}`, { col, row, val, shared: isShared });
     }
     // 右侧区域快照：统计表/辅助表这类结构在数据区右边，前 6 行看不到。
-    // 不做启发式猜测，直接列出 D 列之后的全部非空单元格（上限 60 格）。
-    // 带列字母 + 行号，模型据此判断统计表边界。
-    const right = [];
-    for (const c of [...cellMap.values()].sort((a, b) => a.row - b.row || a.col.localeCompare(b.col))) {
-      const ci = c.col.length === 1 ? c.col.charCodeAt(0) - 64 : 99;
-      if (ci <= 3) continue;                 // 只看 D 列之后
-      right.push(`${c.col}${c.row}=${c.val}`);
-      if (right.length >= 60) break;
-    }
+    // 不做启发式猜测，直接列出 D 列之后的非空单元格。
+    // 关键：上限不能太小，否则主数据区（几十行）会把统计表挤掉——
+    // 实测 60 格时 I16:I19 的条件文字（">=20000"）就被截断了，
+    // 模型因此把 K16:K19 的 COUNTIFS 判成做不了。
+    // 这里分两轮：先收「字符串单元格」（统计表标签、条件文字都在这里），再补数字。
+    const rightCells = [...cellMap.values()]
+      .filter((c) => (c.col.length === 1 ? c.col.charCodeAt(0) - 64 : 99) > 3)
+      .sort((a, b) => a.row - b.row || a.col.localeCompare(b.col));
+    const strCells = rightCells.filter((c) => c.shared);
+    const numCells = rightCells.filter((c) => !c.shared);
+    const picked = [...strCells, ...numCells].slice(0, 150);
+    picked.sort((a, b) => a.row - b.row || a.col.localeCompare(b.col));
+    const right = picked.map((c) => `${c.col}${c.row}=${c.val}`);
     if (right.length) headers[sheets[i - 1] + ' · D列之后'] = [{ row: 0, cells: right }];
 
     // 合并区清单：统计表标题常是合并单元格，左上角才有文字，必须显式告诉模型

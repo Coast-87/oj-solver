@@ -52,14 +52,86 @@ export class Engine extends EventEmitter {
   }
 
   log(level, msg) {
-    const rec = { t: new Date().toTimeString().slice(0, 8), level, msg };
+    const rec = { t: new Date().toTimeString().slice(0, 8), ts: Date.now(), level, msg };
     this.logs.push(rec);
     if (this.logs.length > 500) this.logs.shift();
     this.emit('log', rec);
     if (this.opts?.quiet !== true) {
       const tag = { info: '·', ok: '+', warn: '!', error: 'x' }[level] || '·';
-      console.log(`[${rec.t}] ${tag} ${msg}`);
+      const prog = this.step?.on ? `[${this.step.pct}%] ` : '';
+      console.log(`[${rec.t}] ${prog}${tag} ${msg}`);
     }
+  }
+
+  // ---------- 阶段进度（0-25-50-75-100）----------
+  // 只在实操题长链路里用：每一步都有明确的阶段边界，适合报百分比。
+  // plan 是阶段表 [{key, label, weight}]，weight 是该阶段占总进度的权重。
+  startSteps(stages) {
+    this.step = {
+      on: true,
+      stages,
+      total: stages.reduce((s, x) => s + (x.weight || 1), 0),
+      done: 0,
+      pct: 0,
+      startedAt: Date.now(),
+      marks: [],
+      current: null,
+    };
+    return this.step;
+  }
+
+  // 进入某阶段：把「上一个阶段」标记完成，并播报当前百分比
+  stepStart(key, detail = '') {
+    const st = this.step;
+    if (!st?.on) return;
+    const idx = st.stages.findIndex((x) => x.key === key);
+    if (idx < 0) return;
+    // 之前所有阶段算完成
+    let acc = 0;
+    for (let i = 0; i <= idx; i++) acc += st.stages[i].weight || 1;
+    st.done = acc - (st.stages[idx].weight || 1);
+    st.current = key;
+    st.pct = Math.round((st.done / st.total) * 100);
+    st.marks.push({ key, label: st.stages[idx].label, pct: st.pct, at: Date.now(), detail });
+    const label = st.stages[idx].label;
+    this.log('info', `—— ${label}${detail ? '：' + detail : ''}（${st.pct}%）——`);
+  }
+
+  // 阶段完成：标记当前阶段做完并推进百分比
+  stepDone(key) {
+    const st = this.step;
+    if (!st?.on) return;
+    const idx = st.stages.findIndex((x) => x.key === key);
+    if (idx < 0) return;
+    let acc = 0;
+    for (let i = 0; i <= idx; i++) acc += st.stages[i].weight || 1;
+    st.done = acc;
+    st.pct = Math.round((st.done / st.total) * 100);
+    const label = st.stages[idx].label;
+    this.log('ok', `—— ${label} 完成（${st.pct}%）——`);
+  }
+
+  // 阶段内细分进度（用于「拉 61 题」这种循环）
+  stepTick(key, i, total, detail = '') {
+    const st = this.step;
+    if (!st?.on || !total) return;
+    const idx = st.stages.findIndex((x) => x.key === key);
+    if (idx < 0) return;
+    let acc = 0;
+    for (let i2 = 0; i2 < idx; i2++) acc += st.stages[i2].weight || 1;
+    const w = st.stages[idx].weight || 1;
+    st.pct = Math.min(99, Math.round(((acc + (w * i) / total) / st.total) * 100));
+  }
+
+  stepFinish() {
+    const st = this.step;
+    if (!st?.on) return;
+    st.pct = 100;
+    st.done = st.total;
+    st.on = false;
+    const ms = Date.now() - st.startedAt;
+    this.log('ok', `全部完成（100%）· 用时 ${(ms / 1000).toFixed(1)}s`);
+    return { pct: 100, ms, marks: st.marks };
   }
 
   setState(s) {
@@ -432,6 +504,16 @@ export class Engine extends EventEmitter {
       this.log('warn', `实操题 qid=${q.qid} 没有附件`);
       return { keys: [], confidence: 'none', analysis: '无附件' };
     }
+    // 阶段表：权重按耗时估，进度百分比按权重加权
+    this.startSteps([
+      { key: 'download', label: '下载附件', weight: 5 },
+      { key: 'unpack', label: '解包与解析结构', weight: 10 },
+      { key: 'plan', label: '模型编译操作计划', weight: 25 },
+      { key: 'exec', label: '执行操作写文件', weight: 35 },
+      { key: 'check', label: '自检回读验证', weight: 15 },
+      { key: 'push', label: '推送清单', weight: 10 },
+    ]);
+    this.stepStart('download', `qid=${q.qid}`);
     // 落盘目录：跟答题本同级的 practical/<qid>/；没有答题本就用系统临时目录
     const base = this.sheetFile
       ? path.dirname(this.sheetFile)
@@ -442,11 +524,12 @@ export class Engine extends EventEmitter {
       triage: null, dir: null, materialXlsx: null,
     };
     try {
-      this.log('info', `实操题 qid=${q.qid} 下载附件…`);
       const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
       if (!r.ok) throw new Error(`附件 HTTP ${r.status}`);
       const buf = Buffer.from(await r.arrayBuffer());
+      this.stepDone('download');
 
+      this.stepStart('unpack');
       const triage = parseAttachment(buf);
       res.triage = triage;
 
@@ -472,19 +555,23 @@ export class Engine extends EventEmitter {
       // 旧的关键词分诊只作降级参考（LLM 不可用时给个大概），
       // 真正准的是执行后的自检（res.check），别把它当结论
       res.analysis = `关键词分诊 ${triage.summary.auto}/${triage.summary.partial}/${triage.summary.manual}`;
-      this.log('info', `实操题 qid=${q.qid} 附件落在 ${outDir}`);
+      this.log('ok', `附件 ${triage.files.length} 个文件、要求 ${triage.requirementText.length} 字 → ${outDir}`);
+      this.stepDone('unpack');
 
       // 有素材 xlsx + 有要求文本 + 有模型 → 编译操作计划并执行
       if (res.materialXlsx && triage.requirementText) {
         try {
           const { extractStruct, planOps, renderPlan } = await import('./planner.mjs');
           const struct = extractStruct(readFileSync(res.materialXlsx));
-          this.log('info', `实操题 qid=${q.qid} 让模型编译操作计划…`);
+          this.stepStart('plan', `素材 ${struct.dims.length} 张表`);
           const plan = await planOps(this.llmCfg, { requirementText: triage.requirementText, struct });
           writeFileSync(path.join(outDir, 'plan.json'), JSON.stringify(plan, null, 2), 'utf8');
           res.plan = plan;
+          this.stepDone('plan');
+          this.log('ok', `计划 ${plan.ops.length} 个操作，${plan.unsupported.length} 项标记为做不了`);
 
           // 执行计划（python openpyxl）
+          this.stepStart('exec', `${plan.ops.length} 个操作`);
           const toolsDir = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'tools');
           const { execFile } = await import('node:child_process');
           // 不给输出名：让执行器按计划里的 save_as 命名（题目要求「另存为 XXX.xlsx」，阅卷看文件名）
@@ -497,14 +584,17 @@ export class Engine extends EventEmitter {
           try { execResult = JSON.parse(run.stdout); } catch {}
           if (execResult?.ok) {
             res.outXlsx = execResult.dst;
-            this.log('ok', `实操题 qid=${q.qid} 自动完成 ${execResult.done.length} 项，输出 ${execResult.dst}`);
+            this.log('ok', `自动完成 ${execResult.done.length} 项，失败 ${execResult.failed?.length || 0} 项 → ${execResult.dst}`);
+            for (const f of (execResult.failed || []).slice(0, 5)) this.log('warn', `  失败项：${f}`);
           } else {
-            this.log('warn', `实操题 qid=${q.qid} 执行失败：${(run.stderr || run.err?.message || '').slice(0, 120)}`);
+            this.log('warn', `执行失败：${(run.stderr || run.err?.message || '').slice(0, 120)}`);
           }
           res.execResult = execResult;
+          this.stepDone('exec');
 
           // 自检：逐条核对题目要求是否落地
           if (execResult?.ok) {
+            this.stepStart('check');
             const cr = await new Promise((resolve) => {
               execFile('python3', ['-I', path.join(toolsDir, 'practical_check.py'),
                 execResult.dst, path.join(outDir, 'plan.json'), path.join(outDir, '要求.txt')],
@@ -518,11 +608,11 @@ export class Engine extends EventEmitter {
               const s = checkResult.summary;
               // 两个口径分开说，避免「18 个操作怎么只过 13 条」的误读：
               // ops = 原子操作数，reqs = 题目要求条目数（一条要求可能拆成多个 op）
-              this.log('ok', `自检：${s.ops} 个操作全部落地 ${s.opsOk}/${s.ops}`
-                + `｜题目 ${s.reqs} 条要求 → 通过 ${s.pass} 存疑 ${s.warn} 失败 ${s.fail} 未覆盖 ${s.uncovered}`);
+              this.log('ok', `${s.ops} 个操作落地 ${s.opsOk}/${s.ops}`
+                + `｜题目 ${s.reqs} 条 → 通过 ${s.pass} 存疑 ${s.warn} 失败 ${s.fail} 未覆盖 ${s.uncovered}`);
               if (s.uncovered > 0) {
                 const skip = checkResult.items.filter((it) => it.status === 'uncovered');
-                // 引导语特征：不含编号（（1）/1.）、以「请打开/请根据/需要…」之类开头、且不含动作动词
+                // 引导语特征：不含编号（（1）/1.）、且不含动作动词
                 const looksLikeIntro = (t) => {
                   const hasNum = /[（(]\d+[）)]|^\d+[.、]/.test(t);
                   const hasAction = /合并|填写|计算|设置|创建|排序|建立|另存|命名为|修饰|套用|输入/.test(t);
@@ -537,6 +627,7 @@ export class Engine extends EventEmitter {
             } else {
               this.log('warn', `自检未产出：${(cr.stderr || cr.err?.message || '').slice(0, 100)}`);
             }
+            this.stepDone('check');
           }
 
           // 推送：自动做了哪些 + 自检结果
@@ -558,11 +649,13 @@ export class Engine extends EventEmitter {
               }
               if (bad.length > 6) rd.lines.push(`…还有 ${bad.length - 6} 条`);
             }
+            this.stepStart('push', '推送到手机');
             const pr = await push(this.pushCfg, { title: rd.title, body: rd.lines.join('\n') });
-            for (const x of pr) this.log(x.ok ? 'ok' : 'warn', `推送 实操题计划 → ${x.ch}: ${x.ok ? '成功' : x.reason}`);
+            for (const x of pr) this.log(x.ok ? 'ok' : 'warn', `推送 → ${x.ch}: ${x.ok ? '成功' : x.reason}`);
+            this.stepDone('push');
           }
         } catch (e) {
-          this.log('warn', `实操题 qid=${q.qid} 计划编译失败：${String(e.message).slice(0, 120)}`);
+          this.log('warn', `计划编译失败：${String(e.message).slice(0, 120)}`);
         }
       }
 
@@ -582,9 +675,30 @@ export class Engine extends EventEmitter {
       this._persistSheet();
       return res;
     } catch (e) {
-      this.log('error', `实操题 qid=${q.qid} 分诊失败：${String(e.message).slice(0, 120)}`);
+      this.log('error', `分诊失败：${String(e.message).slice(0, 120)}`);
       res.analysis = '分诊失败: ' + String(e.message).slice(0, 80);
       return res;
+    } finally {
+      // 进度收尾 + 日志落盘（每道实操题一份 run.log，含阶段时间线）
+      const st = this.step;
+      if (st?.on) this.stepFinish();
+      try {
+        if (st?.marks?.length) {
+          const lines = [
+            `# 实操题 ${q.qid} 执行日志`,
+            `试卷：${q.title || q.stem}`,
+            `附件：${url}`,
+            `开始：${new Date(st.startedAt).toISOString()}`,
+            '',
+            '## 阶段时间线',
+            ...st.marks.map((m) => `${String(m.pct).padStart(3)}%  ${m.label}${m.detail ? ' — ' + m.detail : ''}`),
+            '',
+            '## 完整日志',
+            ...this.logs.map((r) => `[${r.t}] ${r.level.padEnd(5)} ${r.msg}`),
+          ];
+          writeFileSync(path.join(outDir, 'run.log'), lines.join('\n'), 'utf8');
+        }
+      } catch {}
     }
   }
 
