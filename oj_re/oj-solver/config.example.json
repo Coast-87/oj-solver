@@ -18,6 +18,7 @@
     "token": ""
   },
   "exam": {
+    "browser": "auto",
     "hostMatch": [],
     "launchUrl": "https://www.52jingsai.com/",
     "api": {

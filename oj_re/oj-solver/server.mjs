@@ -10,7 +10,7 @@ import { exportAll } from './core/export.mjs';
 import { loadPushConfig, push } from './core/push.mjs';
 import { loadLlmConfig, solveAll } from './core/llm.mjs';
 import { listTargets, version, probeTarget, rankByUrl } from './core/cdp.mjs';
-import { launchChrome, findChrome, stampDir, OS_NAME, IS_WIN, IS_MAC, openBrowser } from './core/platform.mjs';
+import { launchChrome, findChrome, findBrowserByKind, chromeCandidates, stampDir, OS_NAME, IS_WIN, IS_MAC, openBrowser } from './core/platform.mjs';
 import { renderAdvice } from './core/sheet.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +24,10 @@ const SHEET = opt('--sheet', path.join(HERE, 'sheet', 'answers.json'));
 const examCfg = (() => { try { return JSON.parse(readFileSync(CFG, 'utf8')).exam || {}; } catch { return {}; } })();
 const HOST_MATCH = Array.isArray(examCfg.hostMatch) ? examCfg.hostMatch : [];
 const EXAM_API = { ...DEFAULT_API, ...(examCfg.api || {}) };
+
+const BROWSER_KIND = opt('--browser', examCfg.browser || 'auto');
+const BROWSER_BIN = opt('--chrome-bin', null);
+const resolveBrowser = () => BROWSER_BIN || findBrowserByKind(BROWSER_KIND);
 
 const eng = new Engine({ port: PORT, sheetFile: SHEET, pushCfg: loadPushConfig(CFG), hostMatch: HOST_MATCH, api: EXAM_API });
 const llmCfg = loadLlmConfig(CFG);
@@ -126,10 +130,15 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/launch' && req.method === 'POST') {
-      const exe = findChrome();
-      if (!exe) return json(res, 200, { ok: false, error: '未找到 Chrome / Edge' });
-      launchChrome({ port: PORT, url: examCfg.launchUrl || process.env.EXAM_LAUNCH_URL || 'https://www.52jingsai.com/' });
-      return json(res, 200, { ok: true, exe });
+      const exe = resolveBrowser();
+      if (!exe) {
+        const have = chromeCandidates().filter((x) => existsSync(x));
+        return json(res, 200, { ok: false, error: `未找到 ${BROWSER_KIND === 'auto' ? 'Chrome / Edge' : BROWSER_KIND}。已装的: ${have.join(' | ') || '无'}` });
+      }
+      const brand = /edge/i.test(exe) ? 'Edge' : /chromium/i.test(exe) ? 'Chromium' : 'Chrome';
+      launchChrome({ port: PORT, url: examCfg.launchUrl || process.env.EXAM_LAUNCH_URL || 'https://www.52jingsai.com/', bin: exe });
+      eng.log('info', `已启动 ${brand}：${exe}`);
+      return json(res, 200, { ok: true, exe, brand });
     }
 
     if (p === '/api/pull' && req.method === 'POST') {

@@ -113,6 +113,26 @@ relay 走 `POST` 带 `Authorization: Bearer <token>`，body 是 `{title, body, t
 
 推送文案刻意不写选项字母之外的推理过程——只在正文里带一行题干摘要，屏幕被录屏时也不至于把完整答案摊开。
 
+## 浏览器
+
+CDP 是 Chromium 的协议，Chrome、Edge、Chromium 都支持，代码同一套。
+
+```bash
+node cli.mjs --browser auto    # 默认：有 Chrome 用 Chrome，没有就用 Edge
+node cli.mjs --browser edge    # 强制 Edge
+node cli.mjs --browser chrome
+node cli.mjs --chrome-bin "/path/to/browser"
+node server.mjs --browser edge # 界面版同理
+```
+
+也可以写进 `config.json` 的 `exam.browser`。
+
+Windows 上 Edge 是系统自带（`msedge.exe`），候选列表里自动带上，没装 Chrome 也能跑。
+
+两个浏览器用各自的 profile 目录（`chrome-profile` / `chrome-profile-edge`），不会互相冲突、也不影响你日常浏览器。换浏览器要重新登录一次，登录态存在各自目录里。
+
+`--probe` 会打出 `Edg/155.0.4283.62` 或 `Chrome/158.0.8127.36`，一眼能看出用的是哪个。
+
 ## 换一套考试系统
 
 答题页不固定在某个域名或路径上。工具遍历浏览器所有 tab，进每个页面看 DOM，按界面特征打分：

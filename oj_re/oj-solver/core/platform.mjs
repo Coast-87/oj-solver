@@ -39,12 +39,26 @@ export function findChrome() {
 }
 
 // 独立 profile 目录：不影响日常浏览器，登录一次长期复用
-export function profileDir() {
+// Chrome 与 Edge 不能共用同一个 user-data-dir，按浏览器分开
+export function profileDir(exe = '') {
+  const tag = /edge/i.test(exe) ? 'chrome-profile-edge'
+    : /chromium/i.test(exe) ? 'chrome-profile-chromium'
+    : 'chrome-profile';
   const base = IS_WIN
-    ? path.join(process.env['LOCALAPPDATA'] || path.join(homedir(), 'AppData', 'Local'), 'oj-solver', 'chrome-profile')
-    : path.join(homedir(), 'Library', 'Application Support', 'oj-solver', 'chrome-profile');
+    ? path.join(process.env['LOCALAPPDATA'] || path.join(homedir(), 'AppData', 'Local'), 'oj-solver', tag)
+    : path.join(homedir(), 'Library', 'Application Support', 'oj-solver', tag);
   if (!existsSync(base)) mkdirSync(base, { recursive: true });
   return base;
+}
+
+// 按名字挑浏览器：chrome / edge / chromium / auto
+export function findBrowserByKind(kind = 'auto') {
+  const list = chromeCandidates();
+  const match = (re) => list.find((p) => existsSync(p) && re.test(p));
+  if (kind === 'edge') return match(/edge/i) || null;
+  if (kind === 'chrome') return match(/google chrome|chrome\.exe/i) || null;
+  if (kind === 'chromium') return match(/chromium/i) || null;
+  return findChrome();
 }
 
 export function dataDir() {
@@ -62,7 +76,7 @@ export function launchChrome({ port = 9222, url = 'https://www.52jingsai.com/', 
   if (!exe) throw new Error('未找到 Chrome / Edge。用 --chrome-bin 指定路径，或手动以 --remote-debugging-port=' + port + ' 启动');
   const args = [
     `--remote-debugging-port=${port}`,
-    `--user-data-dir=${profileDir()}`,
+    `--user-data-dir=${profileDir(exe)}`,
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-features=Translate',

@@ -5,7 +5,7 @@ import { listTargets, version, waitPort, probeTarget, rankByUrl } from './core/c
 import { exportAll } from './core/export.mjs';
 import { loadPushConfig } from './core/push.mjs';
 import { loadLlmConfig, solveAll } from './core/llm.mjs';
-import { launchChrome, findChrome, stampDir, dataDir, IS_WIN, IS_MAC, OS_NAME, openBrowser } from './core/platform.mjs';
+import { launchChrome, findChrome, findBrowserByKind, chromeCandidates, stampDir, dataDir, IS_WIN, IS_MAC, OS_NAME, openBrowser } from './core/platform.mjs';
 import { Paper, API as DEFAULT_API, normalizeQuestion, pullByCDP } from './core/paper.mjs';
 import { loadSheet, advise, renderAdvice, matchOptions } from './core/sheet.mjs';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -34,14 +34,25 @@ function banner() {
   console.log(`${C.b}oj-solver${C.x} ${C.d}· ${OS_NAME} · Node ${process.version}${C.x}`);
 }
 
+function resolveBrowser() {
+  const explicit = opt('--chrome-bin');
+  if (explicit) return explicit;
+  const kind = opt('--browser', 'auto');
+  const hit = findBrowserByKind(kind);
+  if (!hit && kind !== 'auto') {
+    console.log(`${C.y}没找到 ${kind}，可用: ${chromeCandidates().filter(existsSync).join(' | ') || '无'}${C.x}`);
+  }
+  return hit;
+}
+
 async function ensureChrome({ launch = false, url = process.env.EXAM_LAUNCH_URL || 'https://www.52jingsai.com/' } = {}) {
   let v = await version(PORT);
   if (v) return v;
   if (!launch) return null;
-  const exe = findChrome();
+  const exe = resolveBrowser();
   if (!exe) { console.log(`${C.r}未找到 Chrome/Edge${C.x}，用 --chrome-bin 指定或手动启动带 --remote-debugging-port=${PORT}`); return null; }
   console.log(`${C.d}启动 ${exe}${C.x}`);
-  launchChrome({ port: PORT, url });
+  launchChrome({ port: PORT, url, bin: exe });
   const ok = await waitPort(PORT, 40);
   return ok ? await version(PORT) : null;
 }

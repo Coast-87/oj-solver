@@ -316,7 +316,7 @@ const busy = (btn, fn) => async () => {
 
 $('btnLaunch').onclick = busy($('btnLaunch'), async () => {
   const r = await api('/api/launch', {});
-  addLog({ t: new Date().toTimeString().slice(0, 8), level: r.ok ? 'ok' : 'error', msg: r.ok ? '已起 Chrome，打开的是 52jingsai 主站。在里面登录 → 进比赛页 → 点「进入考试」，然后回来点「拉全卷」' : r.error });
+  addLog({ t: new Date().toTimeString().slice(0, 8), level: r.ok ? 'ok' : 'error', msg: r.ok ? `已起 ${r.brand || '浏览器'}，打开的是赛事主站。在里面登录 → 进比赛页 → 点「进入考试」，然后回来点「拉全卷」` : r.error });
 });
 
 $('btnPull').onclick = busy($('btnPull'), async () => {
