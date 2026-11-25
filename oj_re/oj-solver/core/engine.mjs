@@ -3,12 +3,13 @@ import { EventEmitter } from 'node:events';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Paper, API, pullByCDP, mirrorByCDP, readDomQuestion, currentQuestion, normalizeQuestion } from './paper.mjs';
+import { CDP, version, listWebTargets, isWebUrl, waitPort } from './cdp.mjs';
 import { readPaperFromMemory } from './memory.mjs';
 import { loadSheet, renderAdvice, matchOptions } from './sheet.mjs';
 import { push } from './push.mjs';
 import { askOne } from './llm.mjs';
 import { parseAttachment, canFullyAutomate } from './practical.mjs';
-import { sleep } from './platform.mjs';
+import { sleep, launchChrome, findBrowserByKind } from './platform.mjs';
 
 export class Engine extends EventEmitter {
   constructor(opts = {}) {
@@ -341,6 +342,197 @@ export class Engine extends EventEmitter {
     }
   }
 
+  // ---------- 守护：心跳 + 自动恢复 ----------
+  // 断线场景和对策：
+  //   ① 浏览器进程挂了 / CDP 端口没响应 → 重新拉起同 profile 的浏览器（登录态在 profile 里）
+  //   ② 答题页被关掉或跳走 → 重新导航回考试域名下的答题页
+  //   ③ 页面还活着但 autoFlow 卡住 → tick 超时监控，超过阈值强制重启 tick
+  // 每隔 watchdogMs 检查一次，连续失败达到阈值才动作，避免抖动。
+  startWatchdog({
+    intervalMs = 15000,
+    onRecover = null,
+    onLost = null,
+    maxFailures = 3,
+  } = {}) {
+    this.stopWatchdog();
+    this._wd = {
+      fail: 0,
+      lastOk: Date.now(),
+      recovering: false,
+      recoveries: 0,
+      lastUrl: null,
+      lastQid: null,
+    };
+    this.log('info', `守护已启动 · 每 ${intervalMs / 1000}s 巡检（CDP 存活 / 答题页 URL / 全流程心跳）`);
+
+    this._wdTimer = setInterval(async () => {
+      const wd = this._wd;
+      if (!wd || wd.recovering || this._stopped) return;
+      const problems = [];
+
+      // 1) CDP 端口还在吗
+      const v = await version(this.port);
+      if (!v) {
+        problems.push('CDP 端口无响应');
+      } else {
+        // 2) 答题页还在吗
+        try {
+          const pages = await listWebTargets(this.port);
+          const alive = pages.filter((t) => isWebUrl(t.url) && !/^about:blank$/i.test(t.url));
+          const examPage = alive.find((t) => this._isExamUrl(t.url));
+          if (!examPage && wd.lastUrl && this._isExamUrl(wd.lastUrl)) {
+            problems.push(`答题页不见了（现有: ${alive.map((t) => t.url.slice(0, 30)).join(' | ') || '无'}）`);
+          }
+          if (examPage) wd.lastUrl = examPage.url;
+        } catch (e) {
+          problems.push('列页面失败: ' + String(e.message).slice(0, 40));
+        }
+
+        // 3) 全流程心跳：autoFlow 开着但很久没成功 tick
+        if (this.flow?.on && !this.flow.solving.size) {
+          const silence = Date.now() - (this.flow.lastTickAt || wd.lastOk);
+          if (silence > intervalMs * 4) problems.push(`全流程 ${Math.round(silence / 1000)}s 无进展`);
+        }
+      }
+
+      if (!problems.length) {
+        wd.fail = 0;
+        wd.lastOk = Date.now();
+        return;
+      }
+
+      wd.fail += 1;
+      this.log('warn', `守护巡检异常（${wd.fail}/${maxFailures}）：${problems.join('；')}`);
+      if (wd.fail === 1) {
+        // 第一次异常就推手机，别等恢复完才知道出过事
+        this._pushSimple(`⚠️ 实操题链路异常`, `检测到：${problems.join('；')}\n正在尝试自愈…`);
+      }
+      if (wd.fail < maxFailures) return;
+
+      // 达到阈值 → 恢复
+      wd.recovering = true;
+      wd.fail = 0;
+      wd.recoveries += 1;
+      this.log('warn', `开始第 ${wd.recoveries} 次自愈…`);
+      try {
+        const ok = await this._selfHeal(problems);
+        if (ok) {
+          wd.lastOk = Date.now();
+          this.log('ok', `自愈完成（第 ${wd.recoveries} 次）`);
+          this._pushSimple(`✅ 已自愈（第 ${wd.recoveries} 次）`, `原问题：${problems.join('；')}\n已重新拉题。`);
+          onRecover?.(wd.recoveries);
+          // 恢复后立刻补一次拉题和实操队列
+          try { await this.grab({ timeoutMs: 8000 }); } catch {}
+          this.schedulePractical();
+        } else {
+          this.log('error', `自愈失败（第 ${wd.recoveries} 次），等下一轮重试`);
+          this._pushSimple(`❌ 自愈失败（第 ${wd.recoveries} 次）`, `问题：${problems.join('；')}\n请手动检查浏览器/网络。`);
+          onLost?.(wd.recoveries);
+        }
+      } catch (e) {
+        this.log('error', `自愈异常：${String(e.message).slice(0, 80)}`);
+      } finally {
+        wd.recovering = false;
+      }
+    }, intervalMs);
+    this._wdTimer.unref?.();
+    return { ok: true };
+  }
+
+  // 简易推送（不排队，直接发；用于告警这类低频消息）
+  _pushSimple(title, body) {
+    if (!this.pushCfg) return;
+    push(this.pushCfg, { title, body }).catch(() => {});
+  }
+
+  // 找当前占用调试端口的浏览器进程（跨平台：ps + 命令行匹配，不依赖 pgrep）
+  async _findBrowserPids() {
+    const { execFile } = await import('node:child_process');
+    return new Promise((resolve) => {
+      execFile('ps', ['-Ao', 'pid=,command='], { timeout: 5000 }, (err, stdout) => {
+        if (err || !stdout) return resolve([]);
+        const port = this.port;
+        const pids = [];
+        for (const line of stdout.split('\n')) {
+          const m = line.trim().match(/^(\d+)\s+(.+)$/);
+          if (!m) continue;
+          const [, pid, cmd] = m;
+          if (!/Chrome|Chromium|Edge|msedge/i.test(cmd)) continue;
+          if (!cmd.includes(`--remote-debugging-port=${port}`)) continue;
+          // 只收主进程（带 --user-data-dir 或 --remote-debugging-port 且不是 helper/renderer）
+          if (/--type=/.test(cmd)) continue;
+          pids.push(Number(pid));
+        }
+        resolve(pids);
+      });
+    });
+  }
+
+  _isExamUrl(url = '') {
+    const u = String(url);
+    // 考试站在 oj.52jingsai.com 下的 exam_jts_* 目录；其他系统按 hostMatch 认
+    if (/52jingsai\.com\/(exam_jts_|exam_)/i.test(u)) return true;
+    return this.hostMatch.some((h) => u.toLowerCase().includes(String(h).toLowerCase()));
+  }
+
+  // 自愈：先尝试重连 CDP，不行就重启浏览器，再不行就重导航回答题页
+  async _selfHeal(problems = []) {
+    // ① 端口没了 → 分两种：
+    //    a) 浏览器进程死了 → 重新拉起
+    //    b) 进程还活着但调试端口失效（Chrome 有时会关闭调试监听）→ 杀掉重拉
+    // 不能盲目 spawn：如果旧进程还占着 profile，新实例只会把命令转给旧进程然后退出，
+    // 端口依然不会开——实测会卡在这里。
+    const v = await version(this.port);
+    if (!v) {
+      const alive = await this._findBrowserPids();
+      if (alive.length) {
+        this.log('warn', `浏览器进程还在（pid ${alive.join(',')}）但调试端口不通，先清理再重拉`);
+        for (const pid of alive) {
+          try { process.kill(pid, 'SIGTERM'); } catch {}
+        }
+        await sleep(2500);
+        // 还没死就强杀
+        for (const pid of alive) {
+          try { process.kill(pid, 0); process.kill(pid, 'SIGKILL'); } catch {}
+        }
+        await sleep(800);
+      } else {
+        this.log('warn', '浏览器不在，尝试重新拉起…');
+      }
+
+      const kind = this.opts?.browser || 'auto';
+      const exe = findBrowserByKind(kind) || findBrowserByKind('auto');
+      if (!exe) { this.log('error', '找不到浏览器可执行文件'); return false; }
+      launchChrome({ port: this.port, url: this._wd?.lastUrl || 'about:blank', bin: exe });
+      const up = await waitPort(this.port, 80);
+      if (!up) { this.log('error', '浏览器拉起后端口仍不通（可能 profile 被锁）'); return false; }
+      this.log('ok', '浏览器已重新拉起');
+      return true;
+    }
+
+    // ② 端口在但答题页没了 → 重导航
+    const pages = await listWebTargets(this.port);
+    const examPage = pages.find((t) => this._isExamUrl(t.url));
+    if (examPage) return true;
+    const target = this._wd?.lastUrl;
+    if (!target) return true;   // 还没进过考试页，不算问题
+    try {
+      const cdp = await CDP.connect(pages[0]?.webSocketDebuggerUrl, 6000);
+      await cdp.send('Page.navigate', { url: target });
+      cdp.close();
+      this.log('ok', `已重新导航回 ${target.slice(0, 60)}`);
+      return true;
+    } catch (e) {
+      this.log('error', `重导航失败：${String(e.message).slice(0, 60)}`);
+      return false;
+    }
+  }
+
+  stopWatchdog() {
+    if (this._wdTimer) { clearInterval(this._wdTimer); this._wdTimer = null; }
+    this._wd = null;
+  }
+
   // 把内存层的题灌进当前题库
   absorbMemory(mem) {
     if (!this.paper) this.paper = new Paper();
@@ -454,12 +646,21 @@ export class Engine extends EventEmitter {
       try {
         await this._flowTick({ onSolved });
         lastErrMsg = null;
+        this.flow.lastTickAt = Date.now();   // 守护靠这个判断全流程是否卡死
+        this.flow.tickFail = 0;
       } catch (e) {
         // 同一个错误只报一次，避免每 1.2 秒刷屏
         const msg = String(e.message).slice(0, 100);
         if (msg !== lastErrMsg) {
           lastErrMsg = msg;
           this.log('warn', `全流程本轮异常：${msg}`);
+        }
+        // 连续失败到阈值就自愈（多半是浏览器没了或页面跳走了）
+        this.flow.tickFail = (this.flow.tickFail || 0) + 1;
+        if (this.flow.tickFail >= 10 && this._wd) {
+          this.flow.tickFail = 0;
+          this.log('warn', '全流程连续 10 轮失败，触发自愈…');
+          this._wd.fail = 99;   // 下一轮巡检立刻执行恢复
         }
       }
       if (this.flow.on && !this._stopped) this._timer = setTimeout(tick, this.flow.interval);

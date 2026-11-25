@@ -10,6 +10,9 @@ export class CDP {
     this.pending = new Map();
     this.listeners = new Map();
     this.closed = false;
+    this.lastSeen = Date.now();     // 最后一次收到任何消息的时间（心跳判活用）
+    this.heartbeatTimer = null;
+    this.onDisconnect = null;       // 断线回调，由使用方注入
   }
 
   static async connect(wsUrl, timeout = 8000) {
@@ -22,11 +25,64 @@ export class CDP {
     return new Promise((res, rej) => {
       this.ws = new WebSocket(this.wsUrl);
       const to = setTimeout(() => { try { this.ws.close(); } catch {} rej(new Error('ws connect timeout: ' + this.wsUrl)); }, timeout);
-      this.ws.onopen = () => { clearTimeout(to); res(); };
+      this.ws.onopen = () => { clearTimeout(to); this.lastSeen = Date.now(); res(); };
       this.ws.onerror = () => { clearTimeout(to); rej(new Error('ws error: ' + this.wsUrl)); };
-      this.ws.onmessage = (e) => this._onMessage(e);
-      this.ws.onclose = () => { this.closed = true; this._emit('__closed', {}); };
+      this.ws.onmessage = (e) => { this.lastSeen = Date.now(); this._onMessage(e); };
+      this.ws.onclose = () => {
+        const wasClosed = this.closed;
+        this.closed = true;
+        this._clearHeartbeat();
+        this._emit('__closed', {});
+        // 非主动 close() 的断开（网络抖动、浏览器回收 target、代理断流）
+        // 也要通知上层，否则使用方只会看到后续 send 全部报 "cdp closed"
+        if (!wasClosed && !this._intentionalClose) {
+          try { this.onDisconnect?.(); } catch {}
+        }
+      };
     });
+  }
+
+  // ---------- 心跳 ----------
+  // Chromium 的 CDP 空闲时不主动发消息，所以「多久没消息」不能当判活依据。
+  // 用 Browser.getVersion 主动探活：20 秒一次，连续 2 次超时（或 ws.readyState 已非 OPEN）
+  // 就认定断了，回调通知上层重连。
+  startHeartbeat({ intervalMs = 20000, timeoutMs = 5000, onDead = null } = {}) {
+    this._clearHeartbeat();
+    let fails = 0;
+    this.heartbeatTimer = setInterval(async () => {
+      if (this.closed || this.ws?.readyState !== 1) {
+        fails = 2;
+      } else {
+        try {
+          await this.send('Browser.getVersion', {}, timeoutMs);
+          fails = 0;
+        } catch {
+          fails += 1;
+        }
+      }
+      if (fails >= 2) {
+        this._clearHeartbeat();
+        if (!this.closed) {
+          this.closed = true;
+          try { this.ws?.close(); } catch {}
+        }
+        try { onDead?.(this); } catch {}
+      }
+    }, intervalMs);
+    // 不阻止进程退出
+    this.heartbeatTimer.unref?.();
+    return this;
+  }
+
+  _clearHeartbeat() {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  isAlive() {
+    return !this.closed && this.ws?.readyState === 1;
   }
 
   _onMessage(e) {
@@ -74,6 +130,8 @@ export class CDP {
   }
 
   close() {
+    this._intentionalClose = true;   // 标记主动关闭，onclose 里不触发重连回调
+    this._clearHeartbeat();
     try { this.ws.close(); } catch {}
     this.closed = true;
   }

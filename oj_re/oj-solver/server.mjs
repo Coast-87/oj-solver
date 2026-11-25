@@ -310,6 +310,7 @@ const server = http.createServer(async (req, res) => {
         autoSolve: b.solve !== false,
         autoPush: b.push !== false,
       });
+      eng.startWatchdog({ intervalMs: Number(b.wdInterval || 15000) });
       return json(res, 200, { ok: true, on: true, flow: snapshotFlow(eng) });
     }
 

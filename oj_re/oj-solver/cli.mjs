@@ -154,6 +154,8 @@ async function main() {
     else console.log(`${C.g}整卷到手${C.x} ${eng.paper.size} 题 · 来源 ${g.via}`);
     eng.llmCfg = llmCfg;
     eng.autoFlow({ interval: Number(opt('--interval', 1200)), autoSolve: true, autoPush: !flag('--no-push') });
+    // 守护默认开：浏览器挂了/端口断了/答题页跳走，自动恢复并补拉题
+    if (!flag('--no-watchdog')) eng.startWatchdog({ intervalMs: Number(opt('--wd-interval', 15000)) });
     console.log(`${C.d}全流程运行中：翻到哪题就解哪题并推送。Ctrl+C 结束${C.x}`);
     await new Promise((resolve) => {
       const bye = () => resolve();
