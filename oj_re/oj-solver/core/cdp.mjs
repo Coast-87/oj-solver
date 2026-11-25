@@ -80,10 +80,23 @@ export class CDP {
 }
 
 // ---------- 目标发现 ----------
+// 只认真正的网站页面。扩展的 background_page / iframe / service_worker、
+// 以及被扩展开成 page 的 chrome-extension:// 页，还有 about:blank、edge://、chrome://
+// 全部不算 —— 只有 http/https 才是要接的页面。
+export function isWebUrl(url = '') {
+  return /^https?:\/\//i.test(String(url));
+}
+
 export async function listTargets(port = 9222) {
   const r = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(4000) });
   const all = await r.json();
   return all.filter((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+}
+
+// 网站页面（排除扩展与浏览器内置页）
+export async function listWebTargets(port = 9222) {
+  const all = await listTargets(port);
+  return all.filter((t) => isWebUrl(t.url));
 }
 
 export async function version(port = 9222) {
@@ -143,7 +156,7 @@ export async function probeTarget(target, timeout = 5000) {
 // 自动找出考试页：先按 URL 粗排，再逐个进页面看 DOM。返回时带着已连好的 cdp。
 export async function findExamTarget({ port = 9222, hostMatch = [], minScore = 4 } = {}) {
   const targets = await listTargets(port);
-  const pages = targets.filter((t) => t.type === 'page' && !/^(devtools:|chrome-error:|chrome-extension:)/i.test(t.url || ''));
+  const pages = targets.filter((t) => t.type === 'page' && isWebUrl(t.url) && !/^(devtools:|chrome-error:|chrome-extension:)/i.test(t.url || ''));
   if (!pages.length) return { target: null, cdp: null, score: 0, pages: [] };
 
   // 1. 指定的 host 优先

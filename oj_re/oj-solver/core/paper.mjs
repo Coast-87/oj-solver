@@ -2,16 +2,18 @@
 // L1 mirror : CDP 网络镜像，只收页面自己的答题流量，零额外请求
 // L2 pull   : 在页面上下文里 fetch 接口（天然带 Cookie/同源/UA），逐个 qid 拉
 // L3 dom    : 读当前渲染题，兜底
-import { CDP, listTargets, findExamTarget, pickTarget } from './cdp.mjs';
+import { CDP, listTargets, listWebTargets, findExamTarget, pickTarget } from './cdp.mjs';
 import { sleep } from './platform.mjs';
 
 // 接口路径。默认是这套 OJ 系统的；换系统时可通过 config 的 exam.api 覆盖
 export const API = {
   paper: '/index/Exam/paper',
+  start: '/index/Exam/startAndAnswerPaper', // 开考/进入某一段，body 是 JSON：{type:'objective'|'subjective'}
   card: '/index/Exam/cardPaper',
   question: '/index/Exam/questionInfo',
 };
-export const TYPE_NAME = { 1: '单选题', 2: '多选题', 3: '判断题', 4: '编程题', 5: '填空题', 6: '单选题', 7: '多选题', 8: '图片题' };
+// 与考试站 /exam_jts_*/js/utils.js 里的 typeMap 对齐（program 版没有 9）
+export const TYPE_NAME = { 1: '单选题', 2: '多选题', 3: '判断题', 4: '编程题', 5: '填空题', 8: '解答题', 9: '实操题' };
 const LETTER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export const letter = (i) => (i >= 0 && i < 26 ? LETTER[i] : String(i + 1));
 
@@ -73,6 +75,10 @@ export function normalizeQuestion(data, cardItem = {}, no = 0) {
     score: Number(cardItem.score ?? data.score ?? 0) || 0,
     stemHtml: String(data.describe ?? data.title ?? ''),
     stem: htmlToText(data.describe ?? data.title ?? ''),
+    // 实操题（type 9）题干常常只有 “1-A”，真正的内容在附件 zip 里；
+    // title 是那份材料的名字，别丢
+    title: String(data.title ?? ''),
+    attachment: data.attachment || null,
     options,
     blanks: Array.isArray(data.blanks) ? data.blanks.map((b) => htmlToText(b?.title ?? b)) : [],
     programming: prog,
@@ -96,10 +102,13 @@ export class Paper {
 
   get size() { return this.map.size; }
 
-  setCard(cardData) {
+  setCard(cardData, { append = false } = {}) {
     if (!Array.isArray(cardData)) return;
-    this.card = cardData;
-    this.order = cardData.map((c) => c.qid);
+    this.card = append ? [...this.card, ...cardData] : cardData;
+    // 一场考试可能分客观题段 / 主观题段，每段各下发一张答题卡。
+    // 追加而不是覆盖，否则第二段会把第一段的顺序抹掉。
+    const qids = cardData.map((c) => c.qid);
+    this.order = append ? [...this.order, ...qids.filter((q) => !this.order.includes(q))] : qids;
     // 把分值/题型回填到已有题目
     for (const c of cardData) {
       const q = this.map.get(c.qid);
@@ -182,8 +191,10 @@ async function pageFetch(cdp, path, body, { json = false } = {}) {
   try { return JSON.parse(r.body); } catch { return { _raw: String(r.body).slice(0, 400) }; }
 }
 
-// L2 主流程：paper → cardPaper → 逐题 questionInfo
-export async function pullByCDP({ port = 9222, hostMatch = [], api = API, onLog = () => {}, onQuestion = () => {}, sleepMs = 350, limit = 0 } = {}) {
+// L2 主流程：paper → startAndAnswerPaper → cardPaper → 逐题 questionInfo
+// segment: 'auto' 跟随试卷当前的 question_type；'objective'/'subjective' 指定一段；
+//          'both' 依次把客观题段和主观题段都拉下来（编程题/实操题在主观段里）
+export async function pullByCDP({ port = 9222, hostMatch = [], api = API, onLog = () => {}, onQuestion = () => {}, sleepMs = 350, limit = 0, segment = 'auto' } = {}) {
   const found = await findExamTarget({ port, hostMatch });
   if (!found.target) {
     const rows = (found.tried || found.pages.map((t) => ({ url: t.url, title: t.title, score: 0 })))
@@ -214,30 +225,58 @@ export async function pullByCDP({ port = 9222, hostMatch = [], api = API, onLog 
       is_screenrecording: d.is_screenrecording, is_screenshot: d.is_screenshot, is_jump: d.is_jump,
     };
     onLog('ok', `试卷: ${d.title} | paper_id=${d.id} | 剩余 ${(d.rated_end_time || 0) - (d.now_time || 0)}s`);
-
-    const c = await pageFetch(cdp, api.card, { is_jump: 0 });
-    const card = Array.isArray(c?.data) ? c.data : [];
-    if (card.length) {
-      paper.setCard(card);
-      onLog('ok', `答题卡: ${card.length} 题`);
-    } else {
-      onLog('warn', `答题卡为空: ${JSON.stringify(c).slice(0, 160)}`);
+    if (d.status === 0) {
+      onLog('warn', `试卷还没开考（status=0）。拉题前要先调 ${api.start}，开考后 ${Math.round((d.duration || 0) / 60)} 分钟倒计时会立即开始`);
     }
 
-    const qids = card.length ? card.map((x) => x.qid) : [];
-    const total = limit > 0 ? Math.min(limit, qids.length) : qids.length;
-    for (let i = 0; i < total; i++) {
-      const qid = qids[i];
-      const r = await pageFetch(cdp, api.question, { id: qid });
-      if (!r || (r.code !== 200 && r.code !== 0) || !r.data) {
-        onLog('warn', `[${i + 1}/${total}] qid=${qid} 取题失败 code=${r && r.code} ${(r && r.msg) || ''}`);
+    // 段：objective 客观题 / subjective 主观题（编程题、实操题都在主观段）
+    // cur 会随每次开考后的 paper 响应更新，不能用循环外的快照判断
+    let cur = String(d.question_type || 'objective');
+    const segs = segment === 'both' ? ['objective', 'subjective']
+      : segment === 'auto' ? [cur]
+      : [segment];
+
+    for (const seg of segs) {
+      // 1) 未开考就先开这一段；已开考但换了段也要调一次，服务端才会放行对应的卡
+      if (d.status === 0 || seg !== cur) {
+        const st = await pageFetch(cdp, api.start, { type: seg }, { json: true });
+        if (!st || (st.code !== 200 && st.code !== 0)) {
+          onLog('warn', `开考 ${seg} 返回: ${JSON.stringify(st).slice(0, 140)}`);
+          if (segs.length > 1) continue; else break;
+        } else {
+          onLog('ok', `已进入 ${seg === 'objective' ? '客观题' : '主观题'}段`);
+        }
+        // 开考后 paper 里的 status/is_jump/rated_end_time/question_type 才是最新的
+        const p2 = await pageFetch(cdp, api.paper, {});
+        if (p2 && p2.data) { Object.assign(d, p2.data); cur = String(p2.data.question_type || seg); }
+      }
+
+      // 2) 答题卡：is_jump 跟随试卷，不写死
+      const isJump = Number(d.is_jump) ? 1 : 0;
+      const c = await pageFetch(cdp, api.card, { is_jump: isJump });
+      const card = Array.isArray(c?.data) ? c.data : [];
+      if (!card.length) {
+        onLog('warn', `${seg} 答题卡为空: ${JSON.stringify(c).slice(0, 160)}`);
         continue;
       }
-      const q = normalizeQuestion(r.data, card[i], i + 1);
-      const st = paper.add(q);
-      onQuestion(q, i + 1, total);
-      if (st.added) onLog('ok', `[${i + 1}/${total}] qid=${qid} ${q.typeName} 选项${q.options.length} ${q.stem.slice(0, 28).replace(/\n/g, ' ')}`);
-      await sleep(sleepMs);
+      paper.setCard(card, { append: segs.length > 1 && seg !== segs[0] });
+      onLog('ok', `${seg === 'objective' ? '客观题' : '主观题'}答题卡: ${card.length} 题（is_jump=${isJump}）`);
+
+      // 3) 逐题
+      const total = limit > 0 ? Math.min(limit, card.length) : card.length;
+      for (let i = 0; i < total; i++) {
+        const qid = card[i].qid;
+        const r = await pageFetch(cdp, api.question, { id: qid });
+        if (!r || (r.code !== 200 && r.code !== 0) || !r.data) {
+          onLog('warn', `[${i + 1}/${total}] qid=${qid} 取题失败 code=${r && r.code} ${(r && r.msg) || ''}`);
+          continue;
+        }
+        const q = normalizeQuestion(r.data, card[i], paper.size + 1);
+        const st = paper.add(q);
+        onQuestion(q, i + 1, total);
+        if (st.added) onLog('ok', `[${i + 1}/${total}] qid=${qid} ${q.typeName} 选项${q.options.length} ${q.stem.slice(0, 28).replace(/\n/g, ' ')}`);
+        await sleep(sleepMs);
+      }
     }
     return { paper, error: null };
   } finally {
@@ -324,8 +363,9 @@ export function mirrorByCDP({ port = 9222, onLog = () => {}, onQuestion = () => 
   };
 
   const attachAll = async () => {
-    const targets = await listTargets(port);
-    const pages = targets.filter((t) => t.type === 'page');
+    // 只接 http/https 页面：扩展的 background_page / iframe / service_worker、
+    // chrome-extension:// 页、about:blank、edge:// 一律跳过
+    const pages = await listWebTargets(port);
     const live = new Set();
 
     for (const t of pages) {

@@ -1,10 +1,22 @@
 {
   "llm": {
-    "baseUrl": "https://api.openai.com/v1",
+    "provider": "deepseek",
+    "baseUrl": "",
+    "path": "/chat/completions",
     "apiKey": "",
-    "model": "gpt-4o-mini",
+    "authStyle": "bearer",
+    "authHeaderName": "x-api-key",
+    "headers": "",
+    "model": "",
     "temperature": 0.1,
-    "concurrency": 3
+    "maxTokens": 2048,
+    "jsonMode": true,
+    "responsePath": "choices[0].message.content",
+    "timeoutMs": 60000,
+    "retries": 2,
+    "concurrency": 3,
+    "rps": 3,
+    "samples": 1
   },
   "bark": {
     "key": "",
@@ -20,7 +32,7 @@
   "exam": {
     "browser": "auto",
     "hostMatch": [],
-    "launchUrl": "https://www.52jingsai.com/",
+    "launchUrl": "about:blank",
     "api": {
       "paper": "/index/Exam/paper",
       "card": "/index/Exam/cardPaper",
