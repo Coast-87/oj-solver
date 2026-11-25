@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // cli.mjs —— 命令行入口（macOS / Windows 同一份）
 import { Engine } from './core/engine.mjs';
-import { listTargets, version, waitPort, pickTarget } from './core/cdp.mjs';
+import { listTargets, version, waitPort, probeTarget, rankByUrl } from './core/cdp.mjs';
 import { exportAll } from './core/export.mjs';
 import { loadPushConfig } from './core/push.mjs';
 import { loadLlmConfig, solveAll } from './core/llm.mjs';
 import { launchChrome, findChrome, stampDir, dataDir, IS_WIN, IS_MAC, OS_NAME, openBrowser } from './core/platform.mjs';
-import { Paper, normalizeQuestion, pullByCDP } from './core/paper.mjs';
+import { Paper, API as DEFAULT_API, normalizeQuestion, pullByCDP } from './core/paper.mjs';
 import { loadSheet, advise, renderAdvice, matchOptions } from './core/sheet.mjs';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -34,7 +34,7 @@ function banner() {
   console.log(`${C.b}oj-solver${C.x} ${C.d}· ${OS_NAME} · Node ${process.version}${C.x}`);
 }
 
-async function ensureChrome({ launch = false, url = 'https://www.52jingsai.com/' } = {}) {
+async function ensureChrome({ launch = false, url = process.env.EXAM_LAUNCH_URL || 'https://www.52jingsai.com/' } = {}) {
   let v = await version(PORT);
   if (v) return v;
   if (!launch) return null;
@@ -60,9 +60,15 @@ async function cmdProbe() {
   console.log(`${C.g}端口就绪${C.x} ${v.Browser}`);
   const t = await listTargets(PORT);
   if (!t.length) { console.log('没有 page target'); return 1; }
-  const hit = pickTarget(t);
-  for (const x of t) console.log(`  ${hit[0]?.id === x.id ? C.g + '*' : ' '} ${(x.title || '(无标题)').slice(0, 30).padEnd(32)} ${x.url.slice(0, 80)}${C.x}`);
-  if (!hit.length) console.log(`${C.y}没有命中 oj 页面的 target，先在浏览器里打开答题页${C.x}`);
+  let best = null;
+  for (const x of rankByUrl(t.filter((y) => y.type === 'page'))) {
+    const r = await probeTarget(x);
+    const ok = r.score >= 4;
+    if (ok && !best) best = { x, r };
+    console.log(`  ${ok ? C.g + '命中' : '    '}${C.x} 界面分${String(r.score).padStart(2)}  ${(r.info?.title || x.title || '(无标题)').slice(0, 24).padEnd(26)} ${x.url.slice(0, 54)}`);
+    try { r.cdp?.close(); } catch {}
+  }
+  if (!best) console.log(`${C.y}没有页面像答题界面。先登录 → 进比赛页 → 点「进入考试」${C.x}`);
   return 0;
 }
 
@@ -95,7 +101,11 @@ async function main() {
     return 1;
   }
 
-  const eng = new Engine({ port: PORT, sheetFile: SHEET, pushCfg, quiet: flag('--quiet') });
+  const examCfg = (() => { try { return JSON.parse(readFileSync(CFG, 'utf8')).exam || {}; } catch { return {}; } })();
+  const hostMatch = multi('--host-match').length ? multi('--host-match')
+    : (Array.isArray(examCfg.hostMatch) ? examCfg.hostMatch : []);
+  const examApi = { ...DEFAULT_API, ...(examCfg.api || {}) };
+  const eng = new Engine({ port: PORT, sheetFile: SHEET, pushCfg, quiet: flag('--quiet'), hostMatch, api: examApi });
   eng.loadSheetFile();
 
   // 取数

@@ -5,10 +5,11 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Engine } from './core/engine.mjs';
+import { API as DEFAULT_API } from './core/paper.mjs';
 import { exportAll } from './core/export.mjs';
 import { loadPushConfig, push } from './core/push.mjs';
 import { loadLlmConfig, solveAll } from './core/llm.mjs';
-import { listTargets, version, pickTarget } from './core/cdp.mjs';
+import { listTargets, version, probeTarget, rankByUrl } from './core/cdp.mjs';
 import { launchChrome, findChrome, stampDir, OS_NAME, IS_WIN, IS_MAC, openBrowser } from './core/platform.mjs';
 import { renderAdvice } from './core/sheet.mjs';
 
@@ -20,7 +21,11 @@ const HTTP_PORT = Number(opt('--http-port', 7861));
 const CFG = opt('--config', path.join(HERE, 'config.json'));
 const SHEET = opt('--sheet', path.join(HERE, 'sheet', 'answers.json'));
 
-const eng = new Engine({ port: PORT, sheetFile: SHEET, pushCfg: loadPushConfig(CFG) });
+const examCfg = (() => { try { return JSON.parse(readFileSync(CFG, 'utf8')).exam || {}; } catch { return {}; } })();
+const HOST_MATCH = Array.isArray(examCfg.hostMatch) ? examCfg.hostMatch : [];
+const EXAM_API = { ...DEFAULT_API, ...(examCfg.api || {}) };
+
+const eng = new Engine({ port: PORT, sheetFile: SHEET, pushCfg: loadPushConfig(CFG), hostMatch: HOST_MATCH, api: EXAM_API });
 const llmCfg = loadLlmConfig(CFG);
 const clients = new Set();
 
@@ -107,7 +112,14 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/targets') {
       try {
         const t = await listTargets(PORT);
-        return json(res, 200, { ok: true, targets: t.map((x) => ({ title: x.title, url: x.url, hit: pickTarget([x]).length > 0 })) });
+        const pages = rankByUrl(t.filter((x) => x.type === 'page'));
+        const out = [];
+        for (const x of pages) {
+          const r = await probeTarget(x);
+          out.push({ title: x.title, url: x.url, hit: r.score >= 4, score: r.score, title2: r.info?.title });
+          try { r.cdp?.close(); } catch {}
+        }
+        return json(res, 200, { ok: true, targets: out });
       } catch {
         return json(res, 200, { ok: false, error: `调试端口 ${PORT} 未就绪，先点「起 Chrome」`, targets: [] });
       }
@@ -116,7 +128,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/launch' && req.method === 'POST') {
       const exe = findChrome();
       if (!exe) return json(res, 200, { ok: false, error: '未找到 Chrome / Edge' });
-      launchChrome({ port: PORT, url: 'https://www.52jingsai.com/' });
+      launchChrome({ port: PORT, url: examCfg.launchUrl || process.env.EXAM_LAUNCH_URL || 'https://www.52jingsai.com/' });
       return json(res, 200, { ok: true, exe });
     }
 

@@ -17,6 +17,15 @@
     "url": "",
     "token": ""
   },
+  "exam": {
+    "hostMatch": [],
+    "launchUrl": "https://www.52jingsai.com/",
+    "api": {
+      "paper": "/index/Exam/paper",
+      "card": "/index/Exam/cardPaper",
+      "question": "/index/Exam/questionInfo"
+    }
+  },
   "group": "OJ",
   "sound": "minuet"
 }

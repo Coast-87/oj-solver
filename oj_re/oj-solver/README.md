@@ -113,6 +113,37 @@ relay 走 `POST` 带 `Authorization: Bearer <token>`，body 是 `{title, body, t
 
 推送文案刻意不写选项字母之外的推理过程——只在正文里带一行题干摘要，屏幕被录屏时也不至于把完整答案摊开。
 
+## 换一套考试系统
+
+答题页不固定在某个域名或路径上。工具遍历浏览器所有 tab，进每个页面看 DOM，按界面特征打分：
+
+| 特征 | 加分 |
+|---|---|
+| 有题目容器（`.question` / `.question_keguan` / `.answer_choice` 之类） | +4 |
+| 有选项（`.answer_item` / `input[name=answer]` 且 ≥2 个） | +2 |
+| 有答题卡区域 | +2 |
+| 页面文字含「交卷 / 答题卡 / 下一题 / 单选题」 | +2 |
+| 有 `#id` 隐藏域、全屏遮罩 | 各 +1 |
+
+≥4 分认定为答题页。域名、路径、类名都不参与判断。`--probe` 会把每页的得分打出来，认不出时看分就知道差在哪。
+
+接口路径默认是这套 OJ 的（`/index/Exam/paper` 等）。换了系统接口不一样时：
+
+1. 先试 `--mirror`——镜像层完全不依赖接口，靠响应内容识别，换系统照样能用
+2. 要直拉就在 `config.json` 里覆盖：
+
+```json
+{
+  "exam": {
+    "hostMatch": ["ncccu", "52jingsai"],
+    "launchUrl": "https://www.ncccu.org.cn/",
+    "api": { "paper": "/api/exam/info", "card": "/api/exam/cards", "question": "/api/exam/q" }
+  }
+}
+```
+
+`hostMatch` 是可选的优先域名片段，留空就全自动。`launchUrl` 是点「起 Chrome」时打开的页面。
+
 ## 答题卡
 
 `sheet/answers.json`，键用 **qid**，值是选项文本：

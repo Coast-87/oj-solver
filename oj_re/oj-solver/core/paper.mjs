@@ -2,10 +2,15 @@
 // L1 mirror : CDP 网络镜像，只收页面自己的答题流量，零额外请求
 // L2 pull   : 在页面上下文里 fetch 接口（天然带 Cookie/同源/UA），逐个 qid 拉
 // L3 dom    : 读当前渲染题，兜底
-import { CDP, listTargets, pickTarget } from './cdp.mjs';
+import { CDP, listTargets, findExamTarget, pickTarget } from './cdp.mjs';
 import { sleep } from './platform.mjs';
 
-export const BASE = 'https://oj.52jingsai.com';
+// 接口路径。默认是这套 OJ 系统的；换系统时可通过 config 的 exam.api 覆盖
+export const API = {
+  paper: '/index/Exam/paper',
+  card: '/index/Exam/cardPaper',
+  question: '/index/Exam/questionInfo',
+};
 export const TYPE_NAME = { 1: '单选题', 2: '多选题', 3: '判断题', 4: '编程题', 5: '填空题', 6: '单选题', 7: '多选题', 8: '图片题' };
 const LETTER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export const letter = (i) => (i >= 0 && i < 26 ? LETTER[i] : String(i + 1));
@@ -178,24 +183,25 @@ async function pageFetch(cdp, path, body, { json = false } = {}) {
 }
 
 // L2 主流程：paper → cardPaper → 逐题 questionInfo
-export async function pullByCDP({ port = 9222, onLog = () => {}, onQuestion = () => {}, sleepMs = 350, limit = 0 } = {}) {
-  const targets = await listTargets(port);
-  const hit = pickTarget(targets);
-  if (!hit.length) {
-    const list = targets.length
-      ? targets.map((t) => `  - ${(t.title || '(无标题)').slice(0, 22)}  ${t.url.slice(0, 64)}`).join('\n')
-      : '  （浏览器里连一个页面都没有）';
-    throw new Error(`没找到考试页。当前浏览器里的页面：\n${list}\n先登录 → 进比赛页 → 点「进入考试」，再点「拉全卷」；或者点「镜像」让它自动等`);
+export async function pullByCDP({ port = 9222, hostMatch = [], api = API, onLog = () => {}, onQuestion = () => {}, sleepMs = 350, limit = 0 } = {}) {
+  const found = await findExamTarget({ port, hostMatch });
+  if (!found.target) {
+    const rows = (found.tried || found.pages.map((t) => ({ url: t.url, title: t.title, score: 0 })))
+      .map((t) => `  - ${(t.title || '(无标题)').slice(0, 22).padEnd(24)} ${String(t.url || '').slice(0, 52)}  界面分 ${t.score}`);
+    throw new Error(`没找到答题界面。当前浏览器里的页面：\n${rows.join('\n') || '  （一个页面都没有）'}\n先登录 → 进比赛页 → 点「进入考试」，再点「拉全卷」；或者点「镜像」让它自动等`);
   }
-  const t = hit[0];
-  onLog('info', `挂上页面: ${t.title || '(无标题)'} ${t.url}`);
-  const cdp = await CDP.connect(t.webSocketDebuggerUrl);
+  const cdp = found.cdp;
+  onLog('info', `考试页: ${(found.info.title || '(无标题)').slice(0, 20)} ${found.info.url.slice(0, 56)}（界面分 ${found.score}）`);
   try {
     const paper = new Paper();
-    const p = await pageFetch(cdp, '/index/Exam/paper', {});
+    const p = await pageFetch(cdp, api.paper, {});
     if (!p || (p.code !== 200 && p.code !== 0)) {
-      onLog('error', `paper 失败: ${JSON.stringify(p).slice(0, 200)}`);
-      if (p && p.code === 400) onLog('warn', '会话已失效 / 未开考。在这个 Chrome 里从个人中心重新登录并进入答题页');
+      onLog('error', `接口 ${api.paper} 返回: ${JSON.stringify(p).slice(0, 160)}`);
+      if (p && p.code === 400) {
+        onLog('warn', '会话已失效 / 未开考。在这个 Chrome 里从个人中心重新登录并进入答题页');
+      } else {
+        onLog('warn', '这套考试系统的接口路径可能不同。改用 --mirror 走镜像（不依赖接口），或在 config.json 加 exam.api 覆盖路径');
+      }
       return { paper, error: p };
     }
     const d = p.data || {};
@@ -209,7 +215,7 @@ export async function pullByCDP({ port = 9222, onLog = () => {}, onQuestion = ()
     };
     onLog('ok', `试卷: ${d.title} | paper_id=${d.id} | 剩余 ${(d.rated_end_time || 0) - (d.now_time || 0)}s`);
 
-    const c = await pageFetch(cdp, '/index/Exam/cardPaper', { is_jump: 0 });
+    const c = await pageFetch(cdp, api.card, { is_jump: 0 });
     const card = Array.isArray(c?.data) ? c.data : [];
     if (card.length) {
       paper.setCard(card);
@@ -222,7 +228,7 @@ export async function pullByCDP({ port = 9222, onLog = () => {}, onQuestion = ()
     const total = limit > 0 ? Math.min(limit, qids.length) : qids.length;
     for (let i = 0; i < total; i++) {
       const qid = qids[i];
-      const r = await pageFetch(cdp, '/index/Exam/questionInfo', { id: qid });
+      const r = await pageFetch(cdp, api.question, { id: qid });
       if (!r || (r.code !== 200 && r.code !== 0) || !r.data) {
         onLog('warn', `[${i + 1}/${total}] qid=${qid} 取题失败 code=${r && r.code} ${(r && r.msg) || ''}`);
         continue;
@@ -392,11 +398,10 @@ export function mirrorByCDP({ port = 9222, onLog = () => {}, onQuestion = () => 
 }
 
 // ---------- L3：DOM 读当前题 ----------
-export async function readDomQuestion({ port = 9222 } = {}) {
-  const targets = await listTargets(port);
-  const hit = pickTarget(targets);
-  if (!hit.length) throw new Error('没找到 oj 答题页 target');
-  const cdp = await CDP.connect(hit[0].webSocketDebuggerUrl);
+export async function readDomQuestion({ port = 9222, hostMatch = [] } = {}) {
+  const found = await findExamTarget({ port, hostMatch });
+  if (!found.target) throw new Error('没找到答题界面，先登录并进入考试页');
+  const cdp = found.cdp;
   try {
     const r = await cdp.eval(`(() => {
       const qidEl = document.querySelector('#id');
@@ -420,11 +425,10 @@ export async function readDomQuestion({ port = 9222 } = {}) {
 }
 
 // ---------- 当前焦点题 ----------
-export async function currentQuestion({ port = 9222 } = {}) {
-  const targets = await listTargets(port);
-  const hit = pickTarget(targets);
-  if (!hit.length) throw new Error('没找到 oj 答题页 target');
-  const cdp = await CDP.connect(hit[0].webSocketDebuggerUrl);
+export async function currentQuestion({ port = 9222, hostMatch = [] } = {}) {
+  const found = await findExamTarget({ port, hostMatch });
+  if (!found.target) throw new Error('没找到答题界面，先登录并进入考试页');
+  const cdp = found.cdp;
   try {
     const r = await cdp.eval(`(() => {
       const v = (document.querySelector('#id') || {}).value || null;

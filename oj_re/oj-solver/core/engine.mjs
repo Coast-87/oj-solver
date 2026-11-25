@@ -1,6 +1,6 @@
 // core/engine.mjs —— 状态机 + 编排（CLI 与 Web UI 共用）
 import { EventEmitter } from 'node:events';
-import { Paper, pullByCDP, mirrorByCDP, readDomQuestion, currentQuestion, normalizeQuestion } from './paper.mjs';
+import { Paper, API, pullByCDP, mirrorByCDP, readDomQuestion, currentQuestion, normalizeQuestion } from './paper.mjs';
 import { loadSheet, advise, renderAdvice } from './sheet.mjs';
 import { push } from './push.mjs';
 import { sleep } from './platform.mjs';
@@ -10,6 +10,8 @@ export class Engine extends EventEmitter {
     super();
     this.opts = opts;
     this.port = opts.port || 9222;
+    this.hostMatch = opts.hostMatch || [];      // 指定优先匹配的域名片段，空则全自动
+    this.api = opts.api || API;                // 接口路径，换系统时覆盖
     this.state = 'idle'; // idle | waiting | running | error | stopped
     this.paper = new Paper();
     this.sheet = {};
@@ -64,6 +66,8 @@ export class Engine extends EventEmitter {
     try {
       const { paper, error } = await pullByCDP({
         port: this.port,
+        hostMatch: this.hostMatch,
+        api: this.api,
         onLog: (l, m) => this.log(l, m),
         onQuestion: (q, i, total) => this.emit('question', { q, i, total }),
       });
@@ -106,7 +110,7 @@ export class Engine extends EventEmitter {
     const tick = async () => {
       if (this._stopped) return;
       try {
-        const cur = await currentQuestion({ port: this.port });
+        const cur = await currentQuestion({ port: this.port, hostMatch: this.hostMatch });
         const qid = cur?.qid != null ? String(cur.qid) : null;
         if (qid && qid !== this.currentQid) {
           this.currentQid = qid;
@@ -138,7 +142,7 @@ export class Engine extends EventEmitter {
 
   // DOM 补一题（接口取不到时的兜底）
   async domOnce() {
-    const d = await readDomQuestion({ port: this.port });
+    const d = await readDomQuestion({ port: this.port, hostMatch: this.hostMatch });
     if (!d) { this.log('warn', 'DOM 里没有题目区'); return null; }
     const q = normalizeQuestion({
       id: d.qid,

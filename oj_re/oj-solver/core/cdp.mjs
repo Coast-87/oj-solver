@@ -103,12 +103,75 @@ export async function waitPort(port = 9222, tries = 40) {
   return false;
 }
 
-// 找答题页 target。match 是 URL 子串数组，默认 OJ 答题页。
-export function pickTarget(targets, matches = ['/exam_jts_program/']) {
-  const hit = targets.filter((t) => matches.some((m) => (t.url || '').toLowerCase().includes(m.toLowerCase())));
-  // 答题页优先于考前页
-  return hit.sort((a, b) => {
-    const w = (u) => (u.includes('answer_oj') ? 0 : u.includes('exam_jts_program') ? 1 : 2);
-    return w(a.url) - w(b.url);
-  });
+// 按 URL 关键字粗排，只用来决定探测顺序，不作为判据
+export function rankByUrl(targets) {
+  const w = (u) => {
+    let s = 0;
+    if (/answer|exam|quiz|paper|test|question/i.test(u)) s += 3;
+    if (/[/.]oj[./]|exam\./i.test(u)) s += 2;
+    if (/^about:blank$|^devtools:|^chrome-error:/i.test(u)) s -= 5;
+    return s;
+  };
+  return [...targets].sort((a, b) => w(b.url || '') - w(a.url || ''));
+}
+
+// 进页面看一眼是不是答题界面：靠 DOM 特征打分，不认域名、不认路径
+export async function probeTarget(target, timeout = 5000) {
+  let cdp = null;
+  try {
+    cdp = await CDP.connect(target.webSocketDebuggerUrl, timeout);
+    const r = await cdp.eval(`(() => {
+      const q = (s) => !!document.querySelector(s);
+      const body = (document.body && document.body.innerText || '').slice(0, 3000);
+      const hasQ = q('.question, .question_keguan, .sc_question, .answer_choice, .answer_item');
+      const hasCard = q('.answer_card, .card_list, .question_card, .card_item');
+      const hasId = q('#id');
+      const hasOverlay = q('#fullscreenOverlay');
+      const kw = /交卷|答题卡|下一题|上一题|本题|单选题|多选题|判断题/.test(body);
+      const opts = document.querySelectorAll('.answer_item, .answer_choice .option, input[name="answer"]').length;
+      return { hasQ, hasCard, hasId, hasOverlay, kw, opts, url: location.href, title: document.title };
+    })()`);
+    const score = (r.hasQ ? 4 : 0) + (r.hasCard ? 2 : 0) + (r.kw ? 2 : 0)
+      + (r.opts >= 2 ? 2 : 0) + (r.hasId ? 1 : 0) + (r.hasOverlay ? 1 : 0);
+    return { cdp, score, info: r };
+  } catch (e) {
+    try { cdp?.close(); } catch {}
+    return { cdp: null, score: 0, info: { err: String(e.message || e) } };
+  }
+}
+
+// 自动找出考试页：先按 URL 粗排，再逐个进页面看 DOM。返回时带着已连好的 cdp。
+export async function findExamTarget({ port = 9222, hostMatch = [], minScore = 4 } = {}) {
+  const targets = await listTargets(port);
+  const pages = targets.filter((t) => t.type === 'page' && !/^(devtools:|chrome-error:|chrome-extension:)/i.test(t.url || ''));
+  if (!pages.length) return { target: null, cdp: null, score: 0, pages: [] };
+
+  // 1. 指定的 host 优先
+  if (hostMatch.length) {
+    const pref = pages.filter((t) => hostMatch.some((h) => (t.url || '').toLowerCase().includes(String(h).toLowerCase())));
+    for (const t of pref) {
+      const r = await probeTarget(t);
+      if (r.cdp && r.score >= minScore) return { target: t, ...r, pages };
+      try { r.cdp?.close(); } catch {}
+    }
+  }
+
+  // 2. 全部候选按 URL 分数探测
+  const tried = [];
+  for (const t of rankByUrl(pages)) {
+    const r = await probeTarget(t);
+    tried.push({ url: t.url, title: t.title, score: r.score, info: r.info });
+    if (r.cdp && r.score >= minScore) return { target: t, ...r, pages, tried };
+    try { r.cdp?.close(); } catch {}
+  }
+  return { target: null, cdp: null, score: 0, pages, tried };
+}
+
+// 兼容旧调用：只按 URL 排序返回，不探测
+export function pickTarget(targets, matches = []) {
+  if (matches.length) {
+    const hit = targets.filter((t) => matches.some((m) => (t.url || '').toLowerCase().includes(m.toLowerCase())));
+    if (hit.length) return hit;
+  }
+  return rankByUrl(targets);
 }

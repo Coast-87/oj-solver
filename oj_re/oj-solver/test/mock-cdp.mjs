@@ -87,6 +87,11 @@ function decode(buf) {
 }
 
 function handleEval(expression) {
+  // 考试页探测：findExamTarget 靠这段表达式给页面打分
+  if (expression.includes('hasQ') && expression.includes('answer_item')) {
+    return { hasQ: true, hasCard: true, hasId: true, hasOverlay: true, kw: true, opts: 3,
+      url: 'https://oj.52jingsai.com/exam_jts_program/answer_oj.html', title: 'Mock 答题页' };
+  }
   let payload;
   if (expression.includes('/index/Exam/cardPaper')) payload = MOCK_CARD;
   else if (expression.includes('/index/Exam/questionInfo')) {
