@@ -469,8 +469,10 @@ export class Engine extends EventEmitter {
       const mat = triage.materials.find((m) => m.kind === 'xlsx');
       if (mat) res.materialXlsx = path.join(outDir, mat.name);
 
-      res.analysis = `可自动 ${triage.summary.auto}｜需微调 ${triage.summary.partial}｜手工 ${triage.summary.manual}`;
-      this.log('ok', `实操题 qid=${q.qid} ${res.analysis} · 附件落在 ${outDir}`);
+      // 旧的关键词分诊只作降级参考（LLM 不可用时给个大概），
+      // 真正准的是执行后的自检（res.check），别把它当结论
+      res.analysis = `关键词分诊 ${triage.summary.auto}/${triage.summary.partial}/${triage.summary.manual}`;
+      this.log('info', `实操题 qid=${q.qid} 附件落在 ${outDir}`);
 
       // 有素材 xlsx + 有要求文本 + 有模型 → 编译操作计划并执行
       if (res.materialXlsx && triage.requirementText) {
@@ -483,11 +485,11 @@ export class Engine extends EventEmitter {
           res.plan = plan;
 
           // 执行计划（python openpyxl）
-          const tools = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'tools', 'practical_run.py');
-          const outXlsx = path.join(outDir, '结果.xlsx');
+          const toolsDir = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'tools');
           const { execFile } = await import('node:child_process');
+          // 不给输出名：让执行器按计划里的 save_as 命名（题目要求「另存为 XXX.xlsx」，阅卷看文件名）
           const run = await new Promise((resolve) => {
-            execFile('python3', ['-I', tools, path.join(outDir, 'plan.json'), res.materialXlsx, outXlsx],
+            execFile('python3', ['-I', path.join(toolsDir, 'practical_run.py'), path.join(outDir, 'plan.json'), res.materialXlsx],
               { timeout: 120000 },
               (err, stdout, stderr) => resolve({ err, stdout, stderr }));
           });
@@ -501,9 +503,43 @@ export class Engine extends EventEmitter {
           }
           res.execResult = execResult;
 
-          // 推送：自动做了哪些 / 你要手工补哪些
+          // 自检：逐条核对题目要求是否落地
+          if (execResult?.ok) {
+            const cr = await new Promise((resolve) => {
+              execFile('python3', ['-I', path.join(toolsDir, 'practical_check.py'),
+                execResult.dst, path.join(outDir, 'plan.json'), path.join(outDir, '要求.txt')],
+              { timeout: 90000 },
+              (err, stdout, stderr) => resolve({ err, stdout, stderr }));
+            });
+            let checkResult = null;
+            try { checkResult = JSON.parse(cr.stdout); } catch {}
+            if (checkResult?.ok) {
+              res.check = checkResult;
+              const s = checkResult.summary;
+              this.log('ok', `自检：通过 ${s.pass}｜存疑 ${s.warn}｜失败 ${s.fail}｜未覆盖 ${s.uncovered}`);
+            } else {
+              this.log('warn', `自检未产出：${(cr.stderr || cr.err?.message || '').slice(0, 100)}`);
+            }
+          }
+
+          // 推送：自动做了哪些 + 自检结果
           if (this.pushCfg) {
             const rd = renderPlan(q, plan);
+            // 自检段落：把没通过的条目单独列出来，手机上一眼能看到要补什么
+            if (res.check) {
+              const bad = res.check.items.filter((it) => it.status === 'fail' || it.status === 'uncovered');
+              const s = res.check.summary;
+              rd.lines.push('');
+              rd.lines.push(`【自检】通过 ${s.pass}｜存疑 ${s.warn}｜失败 ${s.fail}｜未覆盖 ${s.uncovered}`);
+              for (const it of bad.slice(0, 6)) {
+                const mark = it.status === 'fail' ? '❌' : '⬜';
+                rd.lines.push(`${mark} ${it.req.slice(0, 70)}`);
+                for (const c of it.checks.slice(0, 2)) {
+                  if (!c.ok) rd.lines.push(`    ${c.detail.slice(0, 60)}`);
+                }
+              }
+              if (bad.length > 6) rd.lines.push(`…还有 ${bad.length - 6} 条`);
+            }
             const pr = await push(this.pushCfg, { title: rd.title, body: rd.lines.join('\n') });
             for (const x of pr) this.log(x.ok ? 'ok' : 'warn', `推送 实操题计划 → ${x.ch}: ${x.ok ? '成功' : x.reason}`);
           }

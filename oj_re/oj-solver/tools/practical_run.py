@@ -475,7 +475,14 @@ def op_cell_style(wb, op):
             )
             if cfg.get("fill"):
                 cell.fill = PatternFill("solid", fgColor=cfg["fill"])
-            cell.alignment = Alignment(horizontal="left", vertical="center")
+            # 关键：不要覆盖已有的水平对齐。题目常要求「合并后居中」+「套用标题样式」，
+            # 两步作用在同一格上，后一步把 center 改成 left 就白做了。
+            cur = cell.alignment
+            cell.alignment = Alignment(
+                horizontal=cur.horizontal or "left",
+                vertical=cur.vertical or "center",
+                wrap_text=cur.wrap_text or False,
+            )
     done.append(f"[{ws.title}] {rng} 套用单元格样式「{want}」")
 
 
@@ -484,8 +491,14 @@ def op_merge_range(wb, op):
     rng = str(op["range"]).replace("：", ":")
     ws.merge_cells(rng)
     p = re.match(r"([A-Z]+)(\d+)", rng.upper())
-    c = ws.cell(int(p.group(2)), cell_col(p.group(1)))
-    c.alignment = Alignment(horizontal="center", vertical="center")
+    # 合并后必须重新取左上角单元格再设对齐——merge_cells 会重建 MergedCell，
+    # 之前的 alignment 赋值会丢（实测合并后读回来是 left）
+    cell = ws.cell(int(p.group(2)), cell_col(p.group(1)))
+    cell.alignment = Alignment(
+        horizontal=op.get("halign") or "center",
+        vertical=op.get("valign") or "center",
+        wrap_text=bool(op.get("wrapText", False)),
+    )
     done.append(f"[{ws.title}] 合并居中 {rng}")
 
 
@@ -687,8 +700,17 @@ def main():
         except Exception as e:
             failed.append(f"{op.get('op')} 失败: {e}")
 
-    dst = sys.argv[3] if len(sys.argv) > 3 else os.path.join(
-        os.path.dirname(src), want_name or "输出.xlsx")
+    # 输出文件名优先级：显式命令行 > 计划里的 save_as > 「输出.xlsx」
+    # 题目要求「另存为 XXX.xlsx」，阅卷看文件名，所以 save_as 必须优先于占位名
+    # 目录统一放到素材的上一级（素材通常在「素材文件/」子目录里，成品不该跟着进去）
+    out_dir = os.path.dirname(os.path.dirname(src)) if os.path.basename(
+        os.path.dirname(src)) in ("素材文件", "素材", "考生文件夹") else os.path.dirname(src)
+    if len(sys.argv) > 3:
+        dst = sys.argv[3]
+    elif want_name:
+        dst = os.path.join(out_dir, want_name)
+    else:
+        dst = os.path.join(out_dir, "输出.xlsx")
 
     wb.save(dst)
 
