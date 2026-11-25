@@ -66,7 +66,8 @@ export class Engine extends EventEmitter {
   // ---------- 阶段进度（0-25-50-75-100）----------
   // 只在实操题长链路里用：每一步都有明确的阶段边界，适合报百分比。
   // plan 是阶段表 [{key, label, weight}]，weight 是该阶段占总进度的权重。
-  startSteps(stages) {
+  // stages: [{key,label,weight}]；opts.notify=true 时每个阶段开始会推一条到手机
+  startSteps(stages, opts = {}) {
     this.step = {
       on: true,
       stages,
@@ -76,6 +77,8 @@ export class Engine extends EventEmitter {
       startedAt: Date.now(),
       marks: [],
       current: null,
+      notify: !!opts.notify,
+      tag: opts.tag || {},
     };
     return this.step;
   }
@@ -95,6 +98,32 @@ export class Engine extends EventEmitter {
     st.marks.push({ key, label: st.stages[idx].label, pct: st.pct, at: Date.now(), detail });
     const label = st.stages[idx].label;
     this.log('info', `—— ${label}${detail ? '：' + detail : ''}（${st.pct}%）——`);
+    // 只在标了 notify 的关键阶段推一条，手机端能看到「现在在干什么」
+    if (st.notify && st.stages[idx].notify) this._pushProgress(st, label, detail);
+  }
+
+  // 阶段进度推送到手机
+  // 串行排队：push() 内部有多个渠道并发请求，多个进度同时发会打乱日志顺序，
+  // 也会让 Bark 那边收到乱序通知。这里串成一条链，保证按阶段先后到达。
+  _pushProgress(st, label, detail) {
+    if (!this.pushCfg) return;
+    // 必须在调用时把 pct 快照下来——push 是异步的，
+    // 回调执行时 st.pct 早就被推进到后面的阶段了（实测所有进度条都显示 100%）
+    const pct = st.pct;
+    const bar = '█'.repeat(Math.round(pct / 10)) + '░'.repeat(10 - Math.round(pct / 10));
+    const body = [
+      `${bar} ${pct}%`,
+      `${label}${detail ? '：' + detail : ''}`,
+      st.tag?.qid != null ? `qid=${st.tag.qid}` : '',
+    ].filter(Boolean).join('\n');
+    const job = () => push(this.pushCfg, { title: `实操题进度 ${pct}%`, body })
+      .then((r) => {
+        const okAny = r.some((x) => x.ok);
+        const chs = r.map((x) => `${x.ch}${x.ok ? '✓' : '✗'}`).join(',');
+        this.log(okAny ? 'ok' : 'warn', `进度推送 ${pct}% → ${chs}`);
+      })
+      .catch((e) => this.log('warn', `进度推送失败：${String(e.message).slice(0, 60)}`));
+    this._pushQueue = (this._pushQueue || Promise.resolve()).then(job);
   }
 
   // 阶段完成：标记当前阶段做完并推进百分比
@@ -112,6 +141,7 @@ export class Engine extends EventEmitter {
   }
 
   // 阶段内细分进度（用于「拉 61 题」这种循环）
+  // 每跨过 10% 的整数关口推一次，避免逐题刷屏
   stepTick(key, i, total, detail = '') {
     const st = this.step;
     if (!st?.on || !total) return;
@@ -120,7 +150,11 @@ export class Engine extends EventEmitter {
     let acc = 0;
     for (let i2 = 0; i2 < idx; i2++) acc += st.stages[i2].weight || 1;
     const w = st.stages[idx].weight || 1;
+    const prev = st.pct;
     st.pct = Math.min(99, Math.round(((acc + (w * i) / total) / st.total) * 100));
+    if (st.notify && Math.floor(st.pct / 10) > Math.floor(prev / 10)) {
+      this._pushProgress(st, st.stages[idx].label, detail ? `${detail} ${i}/${total}` : `${i}/${total}`);
+    }
   }
 
   stepFinish() {
@@ -131,6 +165,7 @@ export class Engine extends EventEmitter {
     st.on = false;
     const ms = Date.now() - st.startedAt;
     this.log('ok', `全部完成（100%）· 用时 ${(ms / 1000).toFixed(1)}s`);
+    if (st.notify) this._pushProgress(st, '全部完成', `${(ms / 1000).toFixed(1)}s`);
     return { pct: 100, ms, marks: st.marks };
   }
 
@@ -505,14 +540,15 @@ export class Engine extends EventEmitter {
       return { keys: [], confidence: 'none', analysis: '无附件' };
     }
     // 阶段表：权重按耗时估，进度百分比按权重加权
+    // notify 只在关键节点推送，避免 6 个阶段推 6 条刷屏
     this.startSteps([
-      { key: 'download', label: '下载附件', weight: 5 },
+      { key: 'download', label: '下载附件', weight: 5, notify: true },
       { key: 'unpack', label: '解包与解析结构', weight: 10 },
-      { key: 'plan', label: '模型编译操作计划', weight: 25 },
-      { key: 'exec', label: '执行操作写文件', weight: 35 },
-      { key: 'check', label: '自检回读验证', weight: 15 },
+      { key: 'plan', label: '模型编译操作计划', weight: 25, notify: true },
+      { key: 'exec', label: '执行操作写文件', weight: 35, notify: true },
+      { key: 'check', label: '自检回读验证', weight: 15, notify: true },
       { key: 'push', label: '推送清单', weight: 10 },
-    ]);
+    ], { notify: true, tag: { qid: q.qid } });
     this.stepStart('download', `qid=${q.qid}`);
     // 落盘目录：跟答题本同级的 practical/<qid>/；没有答题本就用系统临时目录
     const base = this.sheetFile
@@ -682,6 +718,8 @@ export class Engine extends EventEmitter {
       // 进度收尾 + 日志落盘（每道实操题一份 run.log，含阶段时间线）
       const st = this.step;
       if (st?.on) this.stepFinish();
+      // 等所有进度推送发完，否则主进程退出会把排队中的推送丢掉
+      try { await this._pushQueue; } catch {}
       try {
         if (st?.marks?.length) {
           const lines = [
