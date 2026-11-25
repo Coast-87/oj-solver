@@ -274,6 +274,8 @@ export class Engine extends EventEmitter {
         this.log('ok', `① 接口直拉成功 · ${pulled.size} 题`);
         layers.push({ layer: '接口直拉', ok: true, count: pulled.size, ms: Date.now() - T0 });
         this.setState('running');
+        // 实操题不等翻到那一页：试卷到手就跑（附件在题库里，与页面无关）
+        this.schedulePractical();
         return { ok: true, via: '接口直拉', count: pulled.size, layers, paper: this.paper };
       }
       layers.push({ layer: '接口直拉', ok: false, count: 0, ms: Date.now() - T0 });
@@ -296,6 +298,7 @@ export class Engine extends EventEmitter {
         layers.push({ layer: '页面内存', ok: true, count: mem.questions.length, ms: Date.now() - T1, how: mem.how });
         this.log('ok', `② 页面内存成功 · ${mem.questions.length} 题（${mem.how}）`);
         this.setState('running');
+        this.schedulePractical();
         return { ok: true, via: '页面内存', count: this.paper.size, layers, paper: this.paper };
       }
       layers.push({ layer: '页面内存', ok: false, count: 0, ms: Date.now() - T1 });
@@ -309,6 +312,7 @@ export class Engine extends EventEmitter {
       if (this.paper.size) {
         this.log('ok', `③ 镜像流量成功 · ${this.paper.size} 题`);
         this.setState('running');
+        this.schedulePractical();
         return { ok: true, via: '镜像流量', count: this.paper.size, layers, paper: this.paper };
       }
 
@@ -323,6 +327,7 @@ export class Engine extends EventEmitter {
       if (dom) {
         this.log('warn', '④ 只读到当前一题（翻过的题才会累积），建议先用「镜像」再翻一遍');
         this.setState('running');
+        this.schedulePractical();
         return { ok: true, via: 'DOM 读屏', count: this.paper.size, layers, paper: this.paper, partial: true };
       }
 
@@ -346,6 +351,45 @@ export class Engine extends EventEmitter {
     this.paper.meta.source = 'memory';
     if (!this.paper.meta.title && mem.url) this.paper.meta.title = '';
     this.emit('paper', this.paper);
+  }
+
+  // ---------- 实操题自动排队 ----------
+  // 为什么不等「翻到那道题」：实操题的附件在 questionInfo 里就已经下发了，
+  // 和页面当前显示哪一题完全无关。等学员翻到第 61 题才动手是浪费——考试就 60 分钟。
+  // 所以试卷一到手就把所有 type 9 排进队列，后台顺序跑完，结果直接推手机。
+  schedulePractical() {
+    if (!this.flow || !this.flow.autoSolve) return;
+    if (this._practicalRunning) return;
+    const pending = this.paper.list().filter((q) => Number(q.type) === 9 && q.attachment);
+    if (!pending.length) return;
+    // 已在队列/book 里记录过的不重复跑
+    const todo = pending.filter((q) => {
+      const rec = this.sheet[`qid:${q.qid}`];
+      return !(rec && rec.kind === 'practical' && rec.outXlsx);
+    });
+    if (!todo.length) {
+      if (pending.length && !this._practicalNotified) {
+        this._practicalNotified = true;
+        this.log('info', `实操题 ${pending.length} 道已在题库里，之前已处理过，跳过`);
+      }
+      return;
+    }
+    this._practicalRunning = true;
+    this.log('ok', `发现 ${todo.length} 道实操题（共 ${pending.length} 道），开始后台处理`);
+    (async () => {
+      for (const q of todo) {
+        if (this._stopped) break;
+        this.log('info', `——— 实操题 ${q.no}. qid=${q.qid} ${q.title || q.stem} ———`);
+        try {
+          await this._triagePractical(q);
+        } catch (e) {
+          this.log('warn', `实操题 qid=${q.qid} 失败：${String(e.message).slice(0, 100)}`);
+        }
+        await sleep(600);
+      }
+      this._practicalRunning = false;
+      this.log('ok', `实操题队列处理完毕（${todo.length} 道）`);
+    })();
   }
 
   // 开镜像挂一会儿，等页面自己的答题流量把题送进来
@@ -741,8 +785,7 @@ export class Engine extends EventEmitter {
   }
 
   // 对齐 + 推送（同一「题号+字母」只推一次）
-  async _maybePush(q) {
-    if (!this.pushCfg) return;
+  async _maybePush(q) {    if (!this.pushCfg) return;
     if (!q.answer) return;
 
     // 屏幕选项与卷面必须一致，对不上就拒答（铁律）
