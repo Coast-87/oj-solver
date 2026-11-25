@@ -516,7 +516,24 @@ export class Engine extends EventEmitter {
             if (checkResult?.ok) {
               res.check = checkResult;
               const s = checkResult.summary;
-              this.log('ok', `自检：通过 ${s.pass}｜存疑 ${s.warn}｜失败 ${s.fail}｜未覆盖 ${s.uncovered}`);
+              // 两个口径分开说，避免「18 个操作怎么只过 13 条」的误读：
+              // ops = 原子操作数，reqs = 题目要求条目数（一条要求可能拆成多个 op）
+              this.log('ok', `自检：${s.ops} 个操作全部落地 ${s.opsOk}/${s.ops}`
+                + `｜题目 ${s.reqs} 条要求 → 通过 ${s.pass} 存疑 ${s.warn} 失败 ${s.fail} 未覆盖 ${s.uncovered}`);
+              if (s.uncovered > 0) {
+                const skip = checkResult.items.filter((it) => it.status === 'uncovered');
+                // 引导语特征：不含编号（（1）/1.）、以「请打开/请根据/需要…」之类开头、且不含动作动词
+                const looksLikeIntro = (t) => {
+                  const hasNum = /[（(]\d+[）)]|^\d+[.、]/.test(t);
+                  const hasAction = /合并|填写|计算|设置|创建|排序|建立|另存|命名为|修饰|套用|输入/.test(t);
+                  return !hasNum && !hasAction;
+                };
+                const realSkip = skip.filter((it) => !looksLikeIntro(it.req));
+                this.log(realSkip.length ? 'warn' : 'info',
+                  `未覆盖 ${skip.length} 条` + (realSkip.length
+                    ? `，其中 ${realSkip.length} 条可能是真遗漏：${realSkip.map((x) => x.req.slice(0, 30)).join('；')}`
+                    : '（都是引导语，不是任务）'));
+              }
             } else {
               this.log('warn', `自检未产出：${(cr.stderr || cr.err?.message || '').slice(0, 100)}`);
             }
@@ -530,7 +547,8 @@ export class Engine extends EventEmitter {
               const bad = res.check.items.filter((it) => it.status === 'fail' || it.status === 'uncovered');
               const s = res.check.summary;
               rd.lines.push('');
-              rd.lines.push(`【自检】通过 ${s.pass}｜存疑 ${s.warn}｜失败 ${s.fail}｜未覆盖 ${s.uncovered}`);
+              rd.lines.push(`【自检】${s.ops} 个操作 ${s.opsOk} 个落地`);
+              rd.lines.push(`要求 ${s.reqs} 条：通过 ${s.pass}｜失败 ${s.fail}｜未覆盖 ${s.uncovered}`);
               for (const it of bad.slice(0, 6)) {
                 const mark = it.status === 'fail' ? '❌' : '⬜';
                 rd.lines.push(`${mark} ${it.req.slice(0, 70)}`);

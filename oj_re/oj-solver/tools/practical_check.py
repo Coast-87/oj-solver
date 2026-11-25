@@ -526,15 +526,31 @@ def main():
     items = []
     used = set()
 
-    for rq in reqs:
-        matched = []
-        for i, r in enumerate(op_results):
+    # 全局配对：算所有 (要求条目, op) 的匹配分，按分数从高到低分配，
+    # 一个 op 只归一个条目，一个条目可收多个 op。
+    # 这样避免「先遍历的条目抢走本该属于后面条目的 op」（实测 rename_sheet 被抢进 4 个条目）。
+    pairs = []
+    for ri, rq in enumerate(reqs):
+        for oi, r in enumerate(op_results):
             op_req = r.get("req") or ""
             if not op_req:
                 continue
-            if match_score(rq, op_req) >= MATCH_THRESHOLD:
-                matched.append(i)
-                used.add(i)
+            sc = match_score(rq, op_req)
+            if sc >= MATCH_THRESHOLD:
+                pairs.append((sc, ri, oi))
+    pairs.sort(reverse=True)
+
+    assigned = {}      # ri -> [oi]
+    used = set()
+    for sc, ri, oi in pairs:
+        if oi in used:
+            continue
+        used.add(oi)
+        assigned.setdefault(ri, []).append(oi)
+
+    items = []
+    for ri, rq in enumerate(reqs):
+        matched = assigned.get(ri, [])
         if not matched:
             items.append({"req": rq, "status": "uncovered", "checks": []})
             continue
@@ -560,6 +576,16 @@ def main():
     summary = {"pass": 0, "warn": 0, "fail": 0, "uncovered": 0}
     for it in items:
         summary[it["status"]] = summary.get(it["status"], 0) + 1
+
+    # 两个口径必须分开报，否则「18 个操作怎么只过 13 条」会被误读：
+    #   ops       = 计划里的原子操作数（一个要求可能拆成多个 op）
+    #   reqs      = 题目要求条目数
+    #   checks    = 实际回读文件验证的次数
+    op_ok = sum(1 for o in op_results if o["ok"])
+    summary["ops"] = len(op_results)
+    summary["opsOk"] = op_ok
+    summary["reqs"] = len(reqs)
+    summary["checks"] = sum(len(it["checks"]) for it in items)
 
     # 额外统计
     total_charts = sum(len(getattr(ws, "_charts", []) or []) for ws in wb.worksheets)
