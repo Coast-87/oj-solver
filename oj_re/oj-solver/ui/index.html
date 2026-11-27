@@ -115,6 +115,25 @@
   .mini{padding:6px 11px;font-size:12px;border-radius:10px;border:2px solid var(--edgeStrong);background:var(--cardSoft);color:var(--ink);cursor:pointer;white-space:nowrap;font-weight:700}
   .mini:hover{border-color:var(--primary)}
   .mini:disabled{opacity:.5;cursor:default}
+
+  /* ---- 模型选择下拉（替代 datalist：部分浏览器点箭头不出列表）---- */
+  .model-pick{position:relative;flex:1;display:flex;align-items:center}
+  .model-pick input{width:100%;padding-right:34px}
+  .model-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);
+    width:24px;height:24px;display:flex;align-items:center;justify-content:center;
+    border:none;background:transparent;color:var(--ink);opacity:.55;cursor:pointer;border-radius:6px}
+  .model-toggle:hover{opacity:1;background:var(--cardSoft)}
+  .model-pick.open .model-toggle{opacity:1}
+  .model-pick.open .model-toggle svg{transform:rotate(180deg)}
+  .model-toggle svg{transition:transform .15s;width:12px;height:12px;flex:0 0 12px}
+  .model-menu{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:60;
+    max-height:260px;overflow-y:auto;background:var(--card);border:2px solid var(--edgeStrong);
+    border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:4px}
+  .model-menu[hidden]{display:none}
+  .model-item{padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .model-item:hover,.model-item.on{background:var(--cardSoft);color:var(--primary);font-weight:700}
+  .model-empty{padding:10px;font-size:12px;opacity:.6;text-align:center}
   .seg{display:flex;border:2px solid var(--edge);border-radius:12px;overflow:hidden}
   .seg button{flex:1;padding:8px 4px;font-size:12px;border:0;background:var(--cardSoft);color:var(--inkSoft);cursor:pointer;font-weight:700}
   .seg button+button{border-left:2px solid var(--edge)}
@@ -207,8 +226,13 @@
     <div class="fld">
       <label>模型</label>
       <div class="inline">
-        <input id="cfgModel" list="cfgModelList" placeholder="例如 deepseek-v4-flash">
-        <datalist id="cfgModelList"></datalist>
+        <div class="model-pick">
+          <input id="cfgModel" placeholder="例如 deepseek-v4-flash" autocomplete="off">
+          <button id="cfgModelToggle" class="model-toggle" type="button" title="展开模型列表" aria-label="展开模型列表">
+            <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="model-menu" id="cfgModelMenu" hidden></div>
+        </div>
         <button id="cfgFetchModels" class="mini" type="button">拉取模型</button>
       </div>
     </div>
@@ -583,10 +607,66 @@ function applyProvider(id, { keepModel = false } = {}) {
   updateLlmReadyTip();
 }
 
+// ---- 模型下拉：自定义面板（datalist 在部分浏览器点箭头不出列表）----
+let modelMenuOpen = false;
+
 function renderModelList(models) {
-  const list = models && models.length ? models : (currentProvider()?.models || []);
-  $('cfgModelList').innerHTML = list.map((m) => `<option value="${esc(m)}"></option>`).join('');
+  const list = (models && models.length ? models : (currentProvider()?.models || []));
+  const menu = $('cfgModelMenu');
+  if (!menu) return;
+  if (!list.length) {
+    menu.innerHTML = '<div class="model-empty">还没有模型列表，点「拉取模型」</div>';
+  } else {
+    const cur = $('cfgModel').value.trim();
+    menu.innerHTML = list.map((m) => {
+      const on = m === cur ? ' on' : '';
+      return `<div class="model-item${on}" data-v="${esc(m)}" title="${esc(m)}">${esc(m)}</div>`;
+    }).join('');
+  }
 }
+
+function openModelMenu() {
+  const menu = $('cfgModelMenu');
+  if (!menu) return;
+  renderModelList(fetchedModels.length ? fetchedModels : (currentProvider()?.models || []));
+  menu.hidden = false;
+  $('cfgModel').closest('.model-pick').classList.add('open');
+  modelMenuOpen = true;
+}
+
+function closeModelMenu() {
+  const menu = $('cfgModelMenu');
+  if (!menu) return;
+  menu.hidden = true;
+  $('cfgModel').closest('.model-pick')?.classList.remove('open');
+  modelMenuOpen = false;
+}
+
+function toggleModelMenu() {
+  if (modelMenuOpen) closeModelMenu(); else openModelMenu();
+}
+
+// 点击条目 → 填入输入框
+document.addEventListener('click', (e) => {
+  const item = e.target.closest?.('.model-item');
+  if (item) {
+    $('cfgModel').value = item.dataset.v || item.textContent.trim();
+    closeModelMenu();
+    updateLlmReadyTip();
+    return;
+  }
+  // 点面板外关闭
+  if (modelMenuOpen && !e.target.closest?.('.model-pick')) closeModelMenu();
+});
+
+// 元素都在脚本之前定义，直接绑定即可
+$('cfgModelToggle').onclick = (e) => { e.stopPropagation(); toggleModelMenu(); };
+$('cfgModel').addEventListener('click', () => { if (!modelMenuOpen) openModelMenu(); });
+$('cfgModel').addEventListener('input', () => {
+  if (modelMenuOpen) renderModelList(fetchedModels.length ? fetchedModels : (currentProvider()?.models || []));
+});
+// Esc 关闭
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modelMenuOpen) closeModelMenu(); });
 
 function syncAuthHeaderWrap() {
   $('authHeaderWrap').hidden = getSeg($('cfgAuth')) !== 'header';
@@ -743,8 +823,10 @@ $('cfgFetchModels').onclick = busy($('cfgFetchModels'), async () => {
   if (!r.ok) { showRes('modelsResult', false, r.error || '拉取失败'); return; }
   fetchedModels = r.models || [];
   renderModelList(fetchedModels);
-  showRes('modelsResult', true, `拉到 ${fetchedModels.length} 个模型，点输入框右侧箭头选`);
   if (fetchedModels.length && !$('cfgModel').value.trim()) $('cfgModel').value = fetchedModels[0];
+  showRes('modelsResult', true, `拉到 ${fetchedModels.length} 个模型，点下拉箭头选`);
+  // 拉完直接把列表展开，省得再点一次
+  if (fetchedModels.length) openModelMenu();
 });
 
 $('cfgTestLlm').onclick = busy($('cfgTestLlm'), async () => {
