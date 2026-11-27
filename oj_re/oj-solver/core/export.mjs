@@ -44,6 +44,9 @@ export function toMd(paper) {
       if (q.blanks?.length) {
         L.push(`- 空位：${q.blanks.map((b, i) => `${i + 1}) ${esc(b).replace(/\n/g, ' ')}`).join('；')}`);
       }
+      // 实操题（type 9）题干往往只有一个编号，材料在附件 zip 里
+      if (q.title && q.title !== q.stem) L.push(`- 材料：${esc(q.title)}`);
+      if (q.attachment) L.push(`- 附件：${esc(q.attachment)}`);
       if (q.programming) {
         const p = q.programming;
         L.push(`- oj_id：\`${p.oj_id ?? '-'}\` ｜ 时限 ${p.time_limit ?? '-'} ｜ 内存 ${p.memory_limit ?? '-'}`);

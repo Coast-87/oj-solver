@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // cli.mjs —— 命令行入口（macOS / Windows 同一份）
 import { Engine } from './core/engine.mjs';
-import { listTargets, version, waitPort, probeTarget, rankByUrl } from './core/cdp.mjs';
+import { listTargets, version, waitPort, probeTarget, rankByUrl, isWebUrl } from './core/cdp.mjs';
 import { exportAll } from './core/export.mjs';
 import { loadPushConfig } from './core/push.mjs';
 import { loadLlmConfig, solveAll } from './core/llm.mjs';
@@ -45,7 +45,7 @@ function resolveBrowser() {
   return hit;
 }
 
-async function ensureChrome({ launch = false, url = process.env.EXAM_LAUNCH_URL || 'https://www.52jingsai.com/' } = {}) {
+async function ensureChrome({ launch = false, url = process.env.EXAM_LAUNCH_URL || 'about:blank' } = {}) {
   let v = await version(PORT);
   if (v) return v;
   if (!launch) return null;
@@ -72,7 +72,8 @@ async function cmdProbe() {
   const t = await listTargets(PORT);
   if (!t.length) { console.log('没有 page target'); return 1; }
   let best = null;
-  for (const x of rankByUrl(t.filter((y) => y.type === 'page'))) {
+  // 只列网站页面，扩展的 background_page / service_worker 与 chrome-extension:// 页不算
+  for (const x of rankByUrl(t.filter((y) => y.type === 'page' && isWebUrl(y.url)))) {
     const r = await probeTarget(x);
     const ok = r.score >= 4;
     if (ok && !best) best = { x, r };
@@ -116,7 +117,7 @@ async function main() {
   const hostMatch = multi('--host-match').length ? multi('--host-match')
     : (Array.isArray(examCfg.hostMatch) ? examCfg.hostMatch : []);
   const examApi = { ...DEFAULT_API, ...(examCfg.api || {}) };
-  const eng = new Engine({ port: PORT, sheetFile: SHEET, pushCfg, quiet: flag('--quiet'), hostMatch, api: examApi });
+  const eng = new Engine({ port: PORT, sheetFile: SHEET, pushCfg, quiet: flag('--quiet'), hostMatch, api: examApi, segment: opt('--segment', examCfg.segment || 'both') });
   eng.loadSheetFile();
 
   // 取数
@@ -142,15 +143,46 @@ async function main() {
       });
     }
     paper = eng.paper;
+  } else if (flag('--flow')) {
+    // 一键全流程：拉题 → 常驻读屏 → 自动解题 → 自动推送
+    const secs = Number(opt('--timeout', 20));
+    const g = await eng.grab({ timeoutMs: Math.max(3000, secs * 1000) });
+    for (const l of g.layers || []) {
+      console.log(`  ${l.ok ? C.g + '✓' : C.d + '×'}${C.x} ${l.layer.padEnd(6)} ${l.ok ? l.count + ' 题' : '未命中'} ${l.ms}ms${l.how ? ' · ' + l.how : ''}`);
+    }
+    if (!g.ok) console.log(`${C.y}拉题未成功，全流程仍会尝试边进边补${C.x}`);
+    else console.log(`${C.g}整卷到手${C.x} ${eng.paper.size} 题 · 来源 ${g.via}`);
+    eng.llmCfg = llmCfg;
+    eng.autoFlow({ interval: Number(opt('--interval', 1200)), autoSolve: true, autoPush: !flag('--no-push') });
+    // 守护默认开：浏览器挂了/端口断了/答题页跳走，自动恢复并补拉题
+    if (!flag('--no-watchdog')) eng.startWatchdog({ intervalMs: Number(opt('--wd-interval', 15000)) });
+    console.log(`${C.d}全流程运行中：翻到哪题就解哪题并推送。Ctrl+C 结束${C.x}`);
+    await new Promise((resolve) => {
+      const bye = () => resolve();
+      process.on('SIGINT', bye);
+      process.on('SIGTERM', bye);
+    });
+    eng.stop();
+    paper = eng.paper;
+  } else if (flag('--grab')) {
+    // 一键拉题：接口直拉 → 页面内存 → 镜像流量 → DOM 读屏
+    const secs = Number(opt('--timeout', 20));
+    const r = await eng.grab({ timeoutMs: Math.max(3000, secs * 1000) });
+    for (const l of r.layers || []) {
+      console.log(`  ${l.ok ? C.g + '✓' : C.d + '×'}${C.x} ${l.layer.padEnd(6)} ${l.ok ? l.count + ' 题' : '未命中'} ${l.ms}ms${l.how ? ' · ' + l.how : ''}`);
+    }
+    if (!r.ok) { console.log(`${C.r}一键拉题失败${C.x} ${r.error || ''}`); return 2; }
+    paper = eng.paper;
+    console.log(`${C.g}整卷到手${C.x} ${paper.size} 题 · 来源 ${r.via}`);
   } else {
     const r = await eng.pull();
     if (!r.ok) return 2;
     paper = r.paper;
   }
 
-  // 模型作答
-  if (flag('--ask') && paper.size) {
-    if (!llmCfg.apiKey) {
+  // 模型作答（--flow 已在主循环里逐题解，这里只处理 --ask 的批量模式）
+  if (flag('--ask') && paper.size && !flag('--flow')) {
+    if (!llmCfg.apiKey && llmCfg.authStyle !== 'none') {
       console.log(`${C.y}未配置模型 apiKey，跳过作答${C.x}（config.json 里填 llm.apiKey，或设 LLM_API_KEY）`);
     } else {
       console.log(`${C.d}模型 ${llmCfg.model}，并发 ${llmCfg.concurrency}${C.x}`);
@@ -292,18 +324,32 @@ function usage() {
   console.log(`
 用法（macOS / Windows 相同）:
   node cli.mjs --launch --probe          起独立 Chrome 并挂上答题页
+  node cli.mjs --flow                    一键全流程：拉题 + 自动解题 + 自动推送
+  node cli.mjs --grab --export json,md,csv,docx
+                                         只拉题（四层兜底）
   node cli.mjs --pull --export json,md,csv,docx
-                                         一次性拉全卷并导出
+                                         只走接口直拉，一次性拉全卷并导出
   node cli.mjs --mirror --timeout 300    只收页面自己的流量（零额外请求）
   node cli.mjs --sheet sheet/answers.json --watch
-                                         跟当前题，对齐答题卡并推送
+                                         跟当前题，对齐答题卡并推送（不解题）
   node cli.mjs --dom                     读当前渲染题（兜底）
-  node cli.mjs --ask                     用模型作答（需 config.json 里 llm.apiKey）
+  node cli.mjs --ask                     整卷批量交给模型作答
   node cli.mjs --push-test               测推送通道
   node cli.mjs --self-test               离线自测，不需要 Chrome
 
+一键全流程（--flow，点一次常驻）:
+  每 1.2 秒读当前题 → 题库里找对应题 → 没答案就交给模型
+  → 对齐成字母 → 推送到手机。翻回旧题不重复推。Ctrl+C 结束。
+
+一键拉题的四个通道（依次尝试，前一层拿到就停）:
+  ① 接口直拉    题量 + 2 个请求，最完整
+  ② 页面内存    零请求，整卷已在框架组件状态里（Vue / React / window 全局都认）
+  ③ 镜像流量    零额外请求，靠页面自己已经发出的答题请求
+  ④ DOM 读屏    0 请求，只有当前一题
+
 参数:
   --port 9222          调试端口
+  --segment both       取哪一段：both（默认，两段都拉）/ auto（跟随试卷）/ objective / subjective
   --out <dir>          导出目录
   --export a,b,c       json,md,csv,docx
   --chrome-bin <path>  指定浏览器可执行文件

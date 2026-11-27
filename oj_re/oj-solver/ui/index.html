@@ -105,11 +105,51 @@
   .sheet p.hint{margin:0 0 16px;font-size:12px;color:var(--inkFaint);line-height:1.6}
   .fld{margin-bottom:13px}
   .fld label{display:block;font-size:11.5px;font-weight:700;color:var(--inkFaint);margin-bottom:5px;letter-spacing:.3px}
-  .fld input{width:100%;font:inherit;font-size:13px;padding:9px 12px;border-radius:12px;border:2px solid var(--edge);background:var(--cardSoft);color:var(--ink);outline:none}
-  .fld input:focus{border-color:var(--primary)}
+  .fld input,.fld select,.fld textarea{width:100%;font:inherit;font-size:13px;padding:9px 12px;border-radius:12px;border:2px solid var(--edge);background:var(--cardSoft);color:var(--ink);outline:none;box-sizing:border-box}
+  .fld input:focus,.fld select:focus,.fld textarea:focus{border-color:var(--primary)}
+  .fld textarea{resize:vertical;min-height:54px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
   .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  .inline{display:flex;gap:8px;align-items:center}
+  .inline input{flex:1}
+  .mini{padding:6px 11px;font-size:12px;border-radius:10px;border:2px solid var(--edgeStrong);background:var(--cardSoft);color:var(--ink);cursor:pointer;white-space:nowrap;font-weight:700}
+  .mini:hover{border-color:var(--primary)}
+  .mini:disabled{opacity:.5;cursor:default}
+
+  /* ---- 模型选择下拉（替代 datalist：部分浏览器点箭头不出列表）---- */
+  .model-pick{position:relative;flex:1;display:flex;align-items:center}
+  .model-pick input{width:100%;padding-right:34px}
+  .model-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);
+    width:24px;height:24px;display:flex;align-items:center;justify-content:center;
+    border:none;background:transparent;color:var(--ink);opacity:.55;cursor:pointer;border-radius:6px}
+  .model-toggle:hover{opacity:1;background:var(--cardSoft)}
+  .model-pick.open .model-toggle{opacity:1}
+  .model-pick.open .model-toggle svg{transform:rotate(180deg)}
+  .model-toggle svg{transition:transform .15s;width:12px;height:12px;flex:0 0 12px}
+  .model-menu{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:60;
+    max-height:260px;overflow-y:auto;background:var(--card);border:2px solid var(--edgeStrong);
+    border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:4px}
+  .model-menu[hidden]{display:none}
+  .model-item{padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .model-item:hover,.model-item.on{background:var(--cardSoft);color:var(--primary);font-weight:700}
+  .model-empty{padding:10px;font-size:12px;opacity:.6;text-align:center}
+  .seg{display:flex;border:2px solid var(--edge);border-radius:12px;overflow:hidden}
+  .seg button{flex:1;padding:8px 4px;font-size:12px;border:0;background:var(--cardSoft);color:var(--inkSoft);cursor:pointer;font-weight:700}
+  .seg button+button{border-left:2px solid var(--edge)}
+  .seg button.on{background:var(--primary);color:#fff}
+  .fold{margin-top:6px;padding:10px 0;font-size:12px;color:var(--inkFaint);cursor:pointer;user-select:none;font-weight:700}
+  .fold:hover{color:var(--primary)}
+  .foldbody{padding-top:4px}
+  .tip{font-size:11.5px;line-height:1.7;color:var(--inkFaint);margin:-6px 0 12px}
+  .tip b{color:var(--ink)}
+  .res{font-size:11.5px;line-height:1.6;margin-top:-6px;margin-bottom:12px;word-break:break-all}
+  .res.ok{color:#146B48}
+  .res.bad{color:#93202C}
   .sheetfoot{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
   .state-pill{font-size:11px;padding:2px 8px;border-radius:999px;background:#EEF7F2;color:#146B48;border:1px solid #C9E9D8;margin-left:6px}
+  .sep{height:2px;background:var(--edge);border-radius:2px;margin:18px 0 16px}
+  .grp{font-size:12.5px;font-weight:800;color:var(--primaryDeep);margin:0 0 10px;letter-spacing:.4px}
 </style>
 </head>
 <body>
@@ -119,12 +159,13 @@
   <span class="stat" id="stateText">未连接</span>
   <span class="stat"><b id="cnt">0</b>题</span>
   <span class="stat"><b id="sum">0</b>分</span>
+  <span class="stat" id="flowStat" hidden title="全流程：已解 / 已推 / 失败"><b id="flowSolved">0</b>解 <b id="flowPushed">0</b>推</span>
   <span class="spacer"></span>
   <button id="btnLaunch" class="ghost">起 Chrome</button>
-  <button id="btnPull" class="primary">拉全卷</button>
+  <button id="btnFlow" class="primary">一键全流程</button>
+  <button id="btnGrab" class="ghost" title="只拉题，不自动解题">一键拉题</button>
   <button id="btnMirror" class="ghost">镜像</button>
-  <button id="btnWatch" class="ghost">跟随</button>
-  <button id="btnAsk" class="ghost">模型作答</button>
+  <button id="btnAsk" class="ghost">批量作答</button>
   <button id="btnPush" class="ghost">推送</button>
   <button id="btnExport" class="ghost">导出</button>
   <button id="btnCfg" class="ghost">设置</button>
@@ -133,7 +174,7 @@
 <main>
   <section id="grid" class="clay">
     <p class="sec">题卡</p>
-    <div class="cards" id="cards"><div class="empty">还没有题目<br>点「起 Chrome」→ 登录并进答题页 → 点「拉全卷」</div></div>
+    <div class="cards" id="cards"><div class="empty">还没有题目<br>点「起 Chrome」→ 登录并进答题页 → 点「一键拉题」</div></div>
   </section>
 
   <section id="detail" class="clay">
@@ -163,8 +204,130 @@
 
 <div class="mask" id="cfgMask">
   <div class="sheet clay">
-    <h3>推送与模型设置</h3>
-    <p class="hint">填一个渠道就能用，留空的渠道不发送。保存后立刻生效，同时写入 config.json。</p>
+    <h3>设置</h3>
+
+    <!-- ================= 大模型 ================= -->
+    <p class="grp">大模型</p>
+    <p class="tip" id="llmReadyTip">填完这三项就能用：选服务商 → 粘贴 Key → 点「测试连接」。改动保存后立刻生效。</p>
+
+    <div class="fld">
+      <label>服务商</label>
+      <select id="cfgProvider"></select>
+    </div>
+
+    <div class="fld">
+      <label>API Key <span id="llmKeyState" class="state-pill" hidden>已配置</span></label>
+      <div class="inline">
+        <input id="cfgKey" type="password" placeholder="留空则保留原值">
+        <button id="cfgClearKey" class="mini" type="button" title="清空已保存的 Key">清空</button>
+      </div>
+    </div>
+
+    <div class="fld">
+      <label>模型</label>
+      <div class="inline">
+        <div class="model-pick">
+          <input id="cfgModel" placeholder="例如 deepseek-v4-flash" autocomplete="off">
+          <button id="cfgModelToggle" class="model-toggle" type="button" title="展开模型列表" aria-label="展开模型列表">
+            <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="model-menu" id="cfgModelMenu" hidden></div>
+        </div>
+        <button id="cfgFetchModels" class="mini" type="button">拉取模型</button>
+      </div>
+    </div>
+    <div class="res" id="modelsResult" hidden></div>
+
+    <div class="fld">
+      <label>同时解题</label>
+      <div class="seg" id="cfgConc">
+        <button type="button" data-n="1">1</button>
+        <button type="button" data-n="2">2</button>
+        <button type="button" data-n="3">3</button>
+        <button type="button" data-n="4">4</button>
+        <button type="button" data-n="6">6</button>
+        <button type="button" data-n="8">8</button>
+      </div>
+      <p class="tip" style="margin:6px 0 0">同时交给模型解的题数。道数越多越快，也越容易触发限流。</p>
+    </div>
+
+    <div class="inline" style="margin-bottom:10px">
+      <button id="cfgTestLlm" class="mini" type="button">测试连接</button>
+      <span class="tip" style="margin:0">发一道小题走完整链路，返回解析结果</span>
+    </div>
+    <div class="res" id="llmTestResult" hidden></div>
+
+    <div class="fold" id="llmAdvancedToggle">▸ 高级设置（地址 / 请求路径 / 鉴权 / 响应路径 / 温度 / 速率）</div>
+    <div class="foldbody" id="llmAdvanced" hidden>
+      <div class="fld">
+        <label>Base URL</label>
+        <input id="cfgBase" placeholder="https://api.deepseek.com/v1">
+      </div>
+      <div class="row2">
+        <div class="fld">
+          <label>请求路径</label>
+          <input id="cfgPath" placeholder="/chat/completions">
+        </div>
+        <div class="fld">
+          <label>响应路径</label>
+          <input id="cfgRespPath" placeholder="choices[0].message.content">
+        </div>
+      </div>
+      <div class="fld">
+        <label>鉴权方式</label>
+        <div class="seg" id="cfgAuth">
+          <button type="button" data-v="bearer">Bearer</button>
+          <button type="button" data-v="header">自定义头</button>
+          <button type="button" data-v="query">URL 参数</button>
+          <button type="button" data-v="none">无需鉴权</button>
+        </div>
+      </div>
+      <div class="fld" id="authHeaderWrap" hidden>
+        <label>鉴权头名称</label>
+        <input id="cfgAuthHeader" placeholder="x-api-key">
+      </div>
+      <div class="row3">
+        <div class="fld">
+          <label>温度</label>
+          <input id="cfgTemp" type="number" step="0.1" min="0" max="2" placeholder="0.1">
+        </div>
+        <div class="fld">
+          <label>max_tokens</label>
+          <input id="cfgMaxTok" type="number" min="16" step="16" placeholder="2048">
+        </div>
+        <div class="fld">
+          <label>请求速率 (req/s)</label>
+          <input id="cfgRps" type="number" step="0.5" min="0.2" placeholder="3">
+        </div>
+      </div>
+      <div class="row2">
+        <div class="fld">
+          <label>超时 (ms)</label>
+          <input id="cfgTimeout" type="number" step="1000" min="3000" placeholder="60000">
+        </div>
+        <div class="fld">
+          <label>重试次数</label>
+          <input id="cfgRetries" type="number" min="0" max="5" placeholder="2">
+        </div>
+      </div>
+      <div class="fld">
+        <label>额外请求头（每行一条 <code>Key: Value</code>）</label>
+        <textarea id="cfgHeaders" placeholder="X-Trace-Id: oj-solver"></textarea>
+      </div>
+      <div class="fld">
+        <label>强制 JSON 模式（response_format）</label>
+        <div class="seg" id="cfgJsonMode">
+          <button type="button" data-v="1">开启</button>
+          <button type="button" data-v="0">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sep"></div>
+
+    <!-- ================= 推送 ================= -->
+    <p class="grp">推送</p>
+    <p class="hint">填一个渠道就能用，留空的渠道不发送。</p>
 
     <div class="fld">
       <label>Bark 设备 Key <span id="barkState" class="state-pill" hidden>已配置</span></label>
@@ -194,25 +357,9 @@
       <label>relay 令牌</label>
       <input id="cfgRelayTok" type="password" placeholder="留空则保留原值">
     </div>
-    <div class="row2">
-      <div class="fld">
-        <label>推送分组</label>
-        <input id="cfgGroup" placeholder="OJ">
-      </div>
-      <div class="fld">
-        <label>模型</label>
-        <input id="cfgModel" placeholder="gpt-4o-mini">
-      </div>
-    </div>
-    <div class="row2">
-      <div class="fld">
-        <label>模型 baseUrl</label>
-        <input id="cfgBase" placeholder="https://api.openai.com/v1">
-      </div>
-      <div class="fld">
-        <label>模型 apiKey</label>
-        <input id="cfgKey" type="password" placeholder="留空则保留原值">
-      </div>
+    <div class="fld">
+      <label>推送分组</label>
+      <input id="cfgGroup" placeholder="OJ">
     </div>
 
     <div class="sheetfoot">
@@ -239,7 +386,7 @@ function renderCards() {
   $('cnt').textContent = paper.count || 0;
   $('sum').textContent = paper.totalScore || 0;
   if (!paper.questions || !paper.questions.length) {
-    box.innerHTML = '<div class="empty">还没有题目<br>点「起 Chrome」→ 登录并进答题页 → 点「拉全卷」</div>';
+    box.innerHTML = '<div class="empty">还没有题目<br>点「起 Chrome」→ 登录并进答题页 → 点「一键拉题」</div>';
     return;
   }
   box.innerHTML = paper.questions.map((q) => {
@@ -316,14 +463,28 @@ const busy = (btn, fn) => async () => {
 
 $('btnLaunch').onclick = busy($('btnLaunch'), async () => {
   const r = await api('/api/launch', {});
-  addLog({ t: new Date().toTimeString().slice(0, 8), level: r.ok ? 'ok' : 'error', msg: r.ok ? `已起 ${r.brand || '浏览器'}，打开的是赛事主站。在里面登录 → 进比赛页 → 点「进入考试」，然后回来点「拉全卷」` : r.error });
+  addLog({ t: new Date().toTimeString().slice(0, 8), level: r.ok ? 'ok' : 'error', msg: r.ok ? `已起 ${r.brand || '浏览器'}，开的是空白页。在里面自己登录并进答题页，然后回来点「一键拉题」` : r.error });
 });
 
-$('btnPull').onclick = busy($('btnPull'), async () => {
+// 一键拉题：接口直拉 → 页面内存 → 镜像流量 → DOM 读屏，四层依次兜底
+$('btnGrab').onclick = busy($('btnGrab'), async () => {
   setState('running');
-  const r = await api('/api/pull', {});
-  if (!r.ok) addLog({ t: new Date().toTimeString().slice(0, 8), level: 'error', msg: '拉取失败：' + JSON.stringify(r.error).slice(0, 160) });
-  if (r.paper) { paper = r.paper; renderCards(); }
+  $('btnGrab').textContent = '拉取中…';
+  addLog({ t: new Date().toTimeString().slice(0, 8), level: 'info', msg: '一键拉题：① 接口直拉 → ② 页面内存 → ③ 镜像流量 → ④ DOM 读屏' });
+  try {
+    const r = await api('/api/grab', { timeoutMs: 20000 });
+    if (r.paper) { paper = r.paper; renderCards(); }
+    if (r.ok) {
+      const via = r.via ? `（${r.via}）` : '';
+      addLog({ t: new Date().toTimeString().slice(0, 8), level: 'ok', msg: `拉取成功 · ${r.count} 题${via}${r.partial ? ' · 只到当前题，翻页会补齐' : ''}` });
+      setState('running');
+    } else {
+      addLog({ t: new Date().toTimeString().slice(0, 8), level: 'error', msg: '四层都没拿到题：' + (r.error || '未知') });
+      setState('error');
+    }
+  } finally {
+    $('btnGrab').textContent = '一键拉题';
+  }
 });
 
 $('btnMirror').onclick = busy($('btnMirror'), async () => {
@@ -332,9 +493,37 @@ $('btnMirror').onclick = busy($('btnMirror'), async () => {
   addLog({ t: new Date().toTimeString().slice(0, 8), level: 'info', msg: '镜像已开：在自己答题过程中翻过的题会被自动收下' });
 });
 
-$('btnWatch').onclick = busy($('btnWatch'), async () => {
-  await api('/api/watch', { on: true, interval: 1200, push: true });
-  addLog({ t: new Date().toTimeString().slice(0, 8), level: 'info', msg: '跟随已开：翻到哪题就对齐哪题' });
+// 一键全流程：常驻读屏 → 新题自动解 → 答案自动推。再点一次停止。
+$('btnFlow').onclick = busy($('btnFlow'), async () => {
+  const on = $('btnFlow').dataset.on === '1';
+  const r = await api('/api/flow', on ? { on: false } : { on: true, interval: 1200, solve: true, push: true });
+  if (!r.ok) { addLog({ t: new Date().toTimeString().slice(0, 8), level: 'error', msg: '全流程切换失败' }); return; }
+  applyFlow(r.flow);
+  addLog({
+    t: new Date().toTimeString().slice(0, 8),
+    level: r.on ? 'ok' : 'info',
+    msg: r.on
+      ? '全流程已开：之后翻到哪题就自动解题并推送，不用再点。再点一次停止。'
+      : '全流程已停',
+  });
+});
+
+function applyFlow(f) {
+  if (!f) return;
+  $('btnFlow').dataset.on = f.on ? '1' : '0';
+  $('btnFlow').textContent = f.on ? '停止全流程' : '一键全流程';
+  $('btnFlow').classList.toggle('primary', !f.on);
+  $('flowStat').hidden = !f.on && !f.solved && !f.pushed;
+  $('flowSolved').textContent = f.solved || 0;
+  $('flowPushed').textContent = f.pushed || 0;
+  $('flowStat').title = `全流程：解题 ${f.solved || 0} · 推送 ${f.pushed || 0} · 失败 ${f.failed || 0}`
+    + (f.solving ? ` · 进行中 ${f.solving}` : '');
+}
+
+$('btnMirror').onclick = busy($('btnMirror'), async () => {
+  await api('/api/mirror', {});
+  setState('waiting');
+  addLog({ t: new Date().toTimeString().slice(0, 8), level: 'info', msg: '镜像已开：在自己答题过程中翻过的题会被自动收下' });
 });
 
 $('btnAsk').onclick = busy($('btnAsk'), async () => {
@@ -376,7 +565,151 @@ $('btnPush').onclick = busy($('btnPush'), async () => {
 });
 
 // ---------- 设置 ----------
+let PROVIDERS = [];
+let AUTH_LABELS = {};
+let fetchedModels = [];
+let clearKeyFlag = false;
+
+function setSeg(el, val) {
+  for (const b of el.querySelectorAll('button')) b.classList.toggle('on', String(b.dataset.v ?? b.dataset.n) === String(val));
+}
+function getSeg(el) {
+  const b = el.querySelector('button.on');
+  return b ? (b.dataset.v ?? b.dataset.n) : null;
+}
+
+function buildProviderSelect(curId) {
+  const sel = $('cfgProvider');
+  sel.innerHTML = PROVIDERS.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  if (curId && PROVIDERS.some((p) => p.id === curId)) sel.value = curId;
+}
+
+function currentProvider() {
+  return PROVIDERS.find((p) => p.id === $('cfgProvider').value) || null;
+}
+
+// 选服务商：把地址/路径/鉴权/首个模型一起填好（对齐 SxzSolver applyProvider）
+function applyProvider(id, { keepModel = false } = {}) {
+  const p = PROVIDERS.find((x) => x.id === id);
+  if (!p) return;
+  if (p.baseUrl) $('cfgBase').value = p.baseUrl;
+  $('cfgPath').value = p.path || '/chat/completions';
+  setSeg($('cfgAuth'), p.authStyle || 'bearer');
+  if (!keepModel && p.models.length) $('cfgModel').value = p.models[0];
+  $('cfgModel').placeholder = p.models.length ? `例如 ${p.models[0]}` : '模型名';
+  $('cfgKey').placeholder = p.needsKey
+    ? (p.keyHint ? `留空保留原值（${p.keyHint}）` : '留空则保留原值')
+    : '无需填写';
+  $('cfgKey').disabled = p.needsKey === false;
+  $('cfgFetchModels').disabled = p.supportsModelList === false;
+  renderModelList(p.models);
+  syncAuthHeaderWrap();
+  updateLlmReadyTip();
+}
+
+// ---- 模型下拉：自定义面板（datalist 在部分浏览器点箭头不出列表）----
+let modelMenuOpen = false;
+
+function renderModelList(models) {
+  const list = (models && models.length ? models : (currentProvider()?.models || []));
+  const menu = $('cfgModelMenu');
+  if (!menu) return;
+  if (!list.length) {
+    menu.innerHTML = '<div class="model-empty">还没有模型列表，点「拉取模型」</div>';
+  } else {
+    const cur = $('cfgModel').value.trim();
+    menu.innerHTML = list.map((m) => {
+      const on = m === cur ? ' on' : '';
+      return `<div class="model-item${on}" data-v="${esc(m)}" title="${esc(m)}">${esc(m)}</div>`;
+    }).join('');
+  }
+}
+
+function openModelMenu() {
+  const menu = $('cfgModelMenu');
+  if (!menu) return;
+  renderModelList(fetchedModels.length ? fetchedModels : (currentProvider()?.models || []));
+  menu.hidden = false;
+  $('cfgModel').closest('.model-pick').classList.add('open');
+  modelMenuOpen = true;
+}
+
+function closeModelMenu() {
+  const menu = $('cfgModelMenu');
+  if (!menu) return;
+  menu.hidden = true;
+  $('cfgModel').closest('.model-pick')?.classList.remove('open');
+  modelMenuOpen = false;
+}
+
+function toggleModelMenu() {
+  if (modelMenuOpen) closeModelMenu(); else openModelMenu();
+}
+
+// 点击条目 → 填入输入框
+document.addEventListener('click', (e) => {
+  const item = e.target.closest?.('.model-item');
+  if (item) {
+    $('cfgModel').value = item.dataset.v || item.textContent.trim();
+    closeModelMenu();
+    updateLlmReadyTip();
+    return;
+  }
+  // 点面板外关闭
+  if (modelMenuOpen && !e.target.closest?.('.model-pick')) closeModelMenu();
+});
+
+// 元素都在脚本之前定义，直接绑定即可
+$('cfgModelToggle').onclick = (e) => { e.stopPropagation(); toggleModelMenu(); };
+$('cfgModel').addEventListener('click', () => { if (!modelMenuOpen) openModelMenu(); });
+$('cfgModel').addEventListener('input', () => {
+  if (modelMenuOpen) renderModelList(fetchedModels.length ? fetchedModels : (currentProvider()?.models || []));
+});
+// Esc 关闭
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modelMenuOpen) closeModelMenu(); });
+
+function syncAuthHeaderWrap() {
+  $('authHeaderWrap').hidden = getSeg($('cfgAuth')) !== 'header';
+}
+
+function updateLlmReadyTip() {
+  const p = currentProvider();
+  const hasKey = !!$('cfgKey').value || (!!$('cfgKey').placeholder.match(/留空保留/) && !$('cfgKey').disabled);
+  const ready = !p?.needsKey || hasKey;
+  $('llmReadyTip').innerHTML = ready
+    ? '填完这三项就能用：选服务商 → 粘贴 Key → 点「测试连接」。改动保存后立刻生效。'
+    : '填完这三项就能用：选服务商 → <b>粘贴 Key</b> → 点「测试连接」。改动保存后立刻生效。';
+}
+
 function fillCfg(c) {
+  const L = c.llm || {};
+  buildProviderSelect(L.provider);
+  $('cfgModel').value = L.model || '';
+  $('cfgBase').value = L.baseUrl || '';
+  $('cfgPath').value = L.path || '/chat/completions';
+  $('cfgRespPath').value = L.responsePath || 'choices[0].message.content';
+  $('cfgTemp').value = L.temperature ?? '';
+  $('cfgMaxTok').value = L.maxTokens ?? '';
+  $('cfgTimeout').value = L.timeoutMs ?? '';
+  $('cfgRetries').value = L.retries ?? '';
+  $('cfgRps').value = L.rps ?? '';
+  $('cfgHeaders').value = L.headers || '';
+  $('cfgAuthHeader').value = L.authHeaderName || 'x-api-key';
+  setSeg($('cfgAuth'), L.authStyle || 'bearer');
+  setSeg($('cfgConc'), L.concurrency ?? 3);
+  setSeg($('cfgJsonMode'), L.jsonMode === false ? '0' : '1');
+  $('cfgKey').value = '';
+  clearKeyFlag = false;
+  applyProvider(L.provider || 'deepseek', { keepModel: true });
+  $('cfgKey').placeholder = L.hasKey ? `已配置 ${L.key || ''}，留空保留` : (currentProvider()?.keyHint ? `留空保留原值（${currentProvider().keyHint}）` : '你的 Key');
+  $('llmKeyState').hidden = !L.hasKey;
+  $('cfgClearKey').hidden = !L.hasKey;
+  fetchedModels = [];
+  renderModelList(currentProvider()?.models || []);
+  $('modelsResult').hidden = true;
+  $('llmTestResult').hidden = true;
+  updateLlmReadyTip();
+
   $('cfgBarkKey').value = '';
   $('cfgBarkKey').placeholder = c.bark?.hasKey ? `已配置 ${c.bark.key}，留空保留` : '从 Bark App 里复制';
   $('cfgBarkServer').value = c.bark?.server || 'https://api.day.app';
@@ -391,16 +724,17 @@ function fillCfg(c) {
   $('cfgRelayTok').placeholder = c.relay?.hasToken ? '已配置，留空保留' : 'PUSH_TOKEN';
   $('relayState').hidden = !c.relay?.hasToken;
   $('cfgGroup').value = c.group || 'OJ';
-  $('cfgModel').value = c.llm?.model || '';
-  $('cfgBase').value = c.llm?.baseUrl || '';
-  $('cfgKey').value = '';
-  $('cfgKey').placeholder = c.llm?.hasKey ? '已配置，留空保留' : '';
   $('barkState').hidden = !c.bark?.hasKey;
   $('wecomState').hidden = !c.wecom;
   $('feishuState').hidden = !c.feishu;
 }
 
 async function openCfg() {
+  if (!PROVIDERS.length) {
+    const p = await api('/api/providers');
+    PROVIDERS = p.providers || [];
+    AUTH_LABELS = Object.fromEntries((p.authStyles || []).map((a) => [a.id, a.label]));
+  }
   const r = await api('/api/config');
   fillCfg(r.config || {});
   $('cfgMask').classList.add('on');
@@ -410,19 +744,97 @@ $('btnCfg').onclick = () => openCfg().catch((e) => say('error', e.message));
 $('cfgCancel').onclick = () => $('cfgMask').classList.remove('on');
 $('cfgMask').onclick = (e) => { if (e.target === $('cfgMask')) $('cfgMask').classList.remove('on'); };
 
+$('cfgProvider').onchange = () => applyProvider($('cfgProvider').value);
+$('cfgAuth').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  setSeg($('cfgAuth'), b.dataset.v);
+  syncAuthHeaderWrap();
+};
+$('cfgConc').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (b) setSeg($('cfgConc'), b.dataset.n);
+};
+$('cfgJsonMode').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (b) setSeg($('cfgJsonMode'), b.dataset.v);
+};
+$('llmAdvancedToggle').onclick = () => {
+  const open = $('llmAdvanced').hidden;
+  $('llmAdvanced').hidden = !open;
+  $('llmAdvancedToggle').textContent = (open ? '▾ ' : '▸ ') + '高级设置（地址 / 请求路径 / 鉴权 / 响应路径 / 温度 / 速率）';
+};
+$('cfgClearKey').onclick = () => {
+  clearKeyFlag = true;
+  $('cfgKey').value = '';
+  $('cfgKey').placeholder = '保存后清空';
+  $('llmKeyState').hidden = true;
+  say('info', '保存后清空已存的模型 Key');
+};
+$('cfgKey').oninput = updateLlmReadyTip;
+
+// 表单 → llm 覆盖配置（拉模型/测试连接/保存共用）
+function llmPayload() {
+  const L = {
+    provider: $('cfgProvider').value,
+    baseUrl: $('cfgBase').value.trim(),
+    path: $('cfgPath').value.trim(),
+    model: $('cfgModel').value.trim(),
+    authStyle: getSeg($('cfgAuth')) || 'bearer',
+    authHeaderName: $('cfgAuthHeader').value.trim() || 'x-api-key',
+    responsePath: $('cfgRespPath').value.trim(),
+    headers: $('cfgHeaders').value.trim(),
+    jsonMode: getSeg($('cfgJsonMode')) === '1',
+    apiKey: $('cfgKey').value.trim(),
+  };
+  const num = (id) => { const v = $(id).value.trim(); return v === '' ? undefined : Number(v); };
+  const temp = num('cfgTemp'); if (temp !== undefined) L.temperature = temp;
+  const mt = num('cfgMaxTok'); if (mt !== undefined) L.maxTokens = mt;
+  const to = num('cfgTimeout'); if (to !== undefined) L.timeoutMs = to;
+  const rt = num('cfgRetries'); if (rt !== undefined) L.retries = rt;
+  const rps = num('cfgRps'); if (rps !== undefined) L.rps = rps;
+  const conc = getSeg($('cfgConc')); if (conc) L.concurrency = Number(conc);
+  if (clearKeyFlag && !L.apiKey) L.clearKey = true;
+  return L;
+}
+
 function cfgPayload() {
-  const p = {
+  return {
     bark: { server: $('cfgBarkServer').value.trim() || 'https://api.day.app', key: $('cfgBarkKey').value.trim() },
     wecom: $('cfgWecom').value.trim(),
     feishu: $('cfgFeishu').value.trim(),
     webhook: $('cfgWebhook').value.trim(),
     group: $('cfgGroup').value.trim() || 'OJ',
     relay: { url: $('cfgRelayUrl').value.trim(), token: $('cfgRelayTok').value.trim() },
+    llm: llmPayload(),
   };
-  const llm = { model: $('cfgModel').value.trim(), baseUrl: $('cfgBase').value.trim(), apiKey: $('cfgKey').value.trim() };
-  if (llm.model || llm.baseUrl || llm.apiKey) p.llm = llm;
-  return p;
 }
+
+function showRes(id, ok, text) {
+  const el = $(id);
+  el.hidden = false;
+  el.className = 'res ' + (ok ? 'ok' : 'bad');
+  el.textContent = (ok ? '✓ ' : '✗ ') + text;
+}
+
+$('cfgFetchModels').onclick = busy($('cfgFetchModels'), async () => {
+  showRes('modelsResult', true, '拉取中…');
+  const r = await api('/api/models', { llm: llmPayload() });
+  if (!r.ok) { showRes('modelsResult', false, r.error || '拉取失败'); return; }
+  fetchedModels = r.models || [];
+  renderModelList(fetchedModels);
+  if (fetchedModels.length && !$('cfgModel').value.trim()) $('cfgModel').value = fetchedModels[0];
+  showRes('modelsResult', true, `拉到 ${fetchedModels.length} 个模型，点下拉箭头选`);
+  // 拉完直接把列表展开，省得再点一次
+  if (fetchedModels.length) openModelMenu();
+});
+
+$('cfgTestLlm').onclick = busy($('cfgTestLlm'), async () => {
+  showRes('llmTestResult', true, '测试中…');
+  const r = await api('/api/llm/test', { llm: llmPayload() });
+  if (!r.ok) { showRes('llmTestResult', false, r.error || '连接失败'); return; }
+  showRes('llmTestResult', true, `${r.model} · ${r.latencyMs}ms · ${r.parsed ? '解析正常' : '返回但未按 JSON 解析'} · ${r.reply}`);
+});
 
 $('cfgSave').onclick = busy($('cfgSave'), async () => {
   const r = await api('/api/config', cfgPayload());
@@ -447,6 +859,7 @@ function connect() {
     $('osName').textContent = d.os;
     setState(d.state);
     paper = d.paper; renderCards();
+    applyFlow(d.flow);
     (d.logs || []).forEach(addLog);
     if (d.advice) renderAdvice(d.advice);
   });
@@ -454,6 +867,7 @@ function connect() {
   es.addEventListener('state', (e) => { setState(JSON.parse(e.data)); });
   es.addEventListener('paper', (e) => { paper = JSON.parse(e.data); renderCards(); });
   es.addEventListener('advice', (e) => renderAdvice(JSON.parse(e.data)));
+  es.addEventListener('flow', (e) => applyFlow(JSON.parse(e.data)));
   es.onerror = () => { es.close(); setTimeout(connect, 2500); };
 }
 // 演示模式：?demo=1 塞假数据，用来验界面，不连后端

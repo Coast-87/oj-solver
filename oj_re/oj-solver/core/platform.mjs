@@ -69,9 +69,11 @@ export function dataDir() {
   return base;
 }
 
-// 起一个带调试端口的 Chrome。独立 profile → 不会跟已开的 Chrome 抢单实例
-// OJ 域名只有从比赛入口进来才有效，直接开根路径必是「跳转链接有误」，所以默认开主站
-export function launchChrome({ port = 9222, url = 'https://www.52jingsai.com/', headless = false, bin = null } = {}) {
+// 起一个带调试端口的 Chrome。独立 profile → 不会跟已开的 Chrome 抢单实例。
+// 默认不预设考试站（about:blank），由你在里面自己登录、自己导航。
+// 用 --disable-extensions 起：扩展开出的 background_page / service_worker / iframe
+// 和 chrome-extension:// 页面不会被镜像层接上，也不占调试目标。
+export function launchChrome({ port = 9222, url = 'about:blank', headless = false, bin = null } = {}) {
   const exe = bin || findChrome();
   if (!exe) throw new Error('未找到 Chrome / Edge。用 --chrome-bin 指定路径，或手动以 --remote-debugging-port=' + port + ' 启动');
   const args = [
@@ -80,6 +82,7 @@ export function launchChrome({ port = 9222, url = 'https://www.52jingsai.com/', 
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-features=Translate',
+    '--disable-extensions',
   ];
   if (headless) args.push('--headless=new');
   args.push(url);

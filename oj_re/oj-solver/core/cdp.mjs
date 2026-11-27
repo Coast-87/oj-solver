@@ -10,6 +10,9 @@ export class CDP {
     this.pending = new Map();
     this.listeners = new Map();
     this.closed = false;
+    this.lastSeen = Date.now();     // 最后一次收到任何消息的时间（心跳判活用）
+    this.heartbeatTimer = null;
+    this.onDisconnect = null;       // 断线回调，由使用方注入
   }
 
   static async connect(wsUrl, timeout = 8000) {
@@ -22,11 +25,64 @@ export class CDP {
     return new Promise((res, rej) => {
       this.ws = new WebSocket(this.wsUrl);
       const to = setTimeout(() => { try { this.ws.close(); } catch {} rej(new Error('ws connect timeout: ' + this.wsUrl)); }, timeout);
-      this.ws.onopen = () => { clearTimeout(to); res(); };
+      this.ws.onopen = () => { clearTimeout(to); this.lastSeen = Date.now(); res(); };
       this.ws.onerror = () => { clearTimeout(to); rej(new Error('ws error: ' + this.wsUrl)); };
-      this.ws.onmessage = (e) => this._onMessage(e);
-      this.ws.onclose = () => { this.closed = true; this._emit('__closed', {}); };
+      this.ws.onmessage = (e) => { this.lastSeen = Date.now(); this._onMessage(e); };
+      this.ws.onclose = () => {
+        const wasClosed = this.closed;
+        this.closed = true;
+        this._clearHeartbeat();
+        this._emit('__closed', {});
+        // 非主动 close() 的断开（网络抖动、浏览器回收 target、代理断流）
+        // 也要通知上层，否则使用方只会看到后续 send 全部报 "cdp closed"
+        if (!wasClosed && !this._intentionalClose) {
+          try { this.onDisconnect?.(); } catch {}
+        }
+      };
     });
+  }
+
+  // ---------- 心跳 ----------
+  // Chromium 的 CDP 空闲时不主动发消息，所以「多久没消息」不能当判活依据。
+  // 用 Browser.getVersion 主动探活：20 秒一次，连续 2 次超时（或 ws.readyState 已非 OPEN）
+  // 就认定断了，回调通知上层重连。
+  startHeartbeat({ intervalMs = 20000, timeoutMs = 5000, onDead = null } = {}) {
+    this._clearHeartbeat();
+    let fails = 0;
+    this.heartbeatTimer = setInterval(async () => {
+      if (this.closed || this.ws?.readyState !== 1) {
+        fails = 2;
+      } else {
+        try {
+          await this.send('Browser.getVersion', {}, timeoutMs);
+          fails = 0;
+        } catch {
+          fails += 1;
+        }
+      }
+      if (fails >= 2) {
+        this._clearHeartbeat();
+        if (!this.closed) {
+          this.closed = true;
+          try { this.ws?.close(); } catch {}
+        }
+        try { onDead?.(this); } catch {}
+      }
+    }, intervalMs);
+    // 不阻止进程退出
+    this.heartbeatTimer.unref?.();
+    return this;
+  }
+
+  _clearHeartbeat() {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  isAlive() {
+    return !this.closed && this.ws?.readyState === 1;
   }
 
   _onMessage(e) {
@@ -74,16 +130,31 @@ export class CDP {
   }
 
   close() {
+    this._intentionalClose = true;   // 标记主动关闭，onclose 里不触发重连回调
+    this._clearHeartbeat();
     try { this.ws.close(); } catch {}
     this.closed = true;
   }
 }
 
 // ---------- 目标发现 ----------
+// 只认真正的网站页面。扩展的 background_page / iframe / service_worker、
+// 以及被扩展开成 page 的 chrome-extension:// 页，还有 about:blank、edge://、chrome://
+// 全部不算 —— 只有 http/https 才是要接的页面。
+export function isWebUrl(url = '') {
+  return /^https?:\/\//i.test(String(url));
+}
+
 export async function listTargets(port = 9222) {
   const r = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(4000) });
   const all = await r.json();
   return all.filter((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+}
+
+// 网站页面（排除扩展与浏览器内置页）
+export async function listWebTargets(port = 9222) {
+  const all = await listTargets(port);
+  return all.filter((t) => isWebUrl(t.url));
 }
 
 export async function version(port = 9222) {
@@ -143,7 +214,7 @@ export async function probeTarget(target, timeout = 5000) {
 // 自动找出考试页：先按 URL 粗排，再逐个进页面看 DOM。返回时带着已连好的 cdp。
 export async function findExamTarget({ port = 9222, hostMatch = [], minScore = 4 } = {}) {
   const targets = await listTargets(port);
-  const pages = targets.filter((t) => t.type === 'page' && !/^(devtools:|chrome-error:|chrome-extension:)/i.test(t.url || ''));
+  const pages = targets.filter((t) => t.type === 'page' && isWebUrl(t.url) && !/^(devtools:|chrome-error:|chrome-extension:)/i.test(t.url || ''));
   if (!pages.length) return { target: null, cdp: null, score: 0, pages: [] };
 
   // 1. 指定的 host 优先
